@@ -1,202 +1,180 @@
 # EduPath SA
 
 > **Your marks. Your options. Your future.**
-> AI-Powered Education and Career Pathway Platform for South African Students
+>
+> Education and career pathway guidance for South African learners.
 
----
-
-## Overview
-
-EduPath SA is a full-stack web application built with **React + Vite** and **Supabase**, featuring **Google Gemini AI** for personalised study pathway recommendations. It guides South African learners from school through to higher education and beyond.
-
----
+EduPath SA is a React application for exploring study and funding options, tracking applications, and planning next steps. It uses Supabase for authentication and learner data, Gemini for pathway guidance, and Capacitor to package the app for Android.
 
 ## Features
 
-| Module | Description |
-|---|---|
-| **AI Pathway Advisor** | Enter marks, preferred province and intended start year → get indicative APS variants, profile evidence, prerequisite gaps, researched sources, and personalised university, diploma, TVET and alternative routes. Report-card autofill runs locally on the device and does not upload the document. |
-| **Application Tracker** | Track applications to universities and TVET colleges, plus save, complete and remove pathway next-step tasks |
-| **Funding & NSFAS Directory** | Browse and bookmark bursaries, scholarships and NSFAS guidance with eligibility matching |
-| **Study Cost Calculator** | Estimate tuition, accommodation, food, data and other costs; calculate your funding gap |
-| **Wellness & Support** | Crisis contacts, counselling services, disability support and student wellbeing tips |
-| **Academic Progress** | Set academic goals, track milestones and access free learning resources |
+- **AI Pathway Advisor:** Get study suggestions informed by school subjects and marks, indicative APS calculations, interests, preferred province, and intended start year. Recommendations can include profile evidence, potential prerequisite gaps, research links, and alternative routes. Verify requirements with each institution.
+- **Local report-card autofill:** Recognises subject names and marks from supported images and PDFs on the device. Files are not sent to Gemini. Review the detected subjects and marks before continuing.
+- **Pathway planning:** Save recommendations, compare up to three saved options, and turn suggested next steps into tasks.
+- **Application Tracker:** Record university and TVET applications, deadlines, statuses, and document readiness.
+- **Funding directory:** Browse bursaries and scholarships and view NSFAS guidance.
+- **Study Cost Calculator:** Estimate study expenses and funding gaps.
+- **Academic and student support:** Manage academic goals, find learning resources, and browse wellbeing and student-support information.
+- **Android navigation:** Mobile navigation drawer, visible Back controls, and Android system Back handling.
 
----
+## Technology
 
-## Tech Stack
+- React 18, Vite, Tailwind CSS, React Router
+- Supabase Auth, PostgreSQL, Row Level Security, and Edge Functions
+- Gemini API, called from the authenticated Supabase Edge Function
+- Tesseract.js and PDF.js for local report-card text extraction
+- Capacitor 8 for Android
 
-- **Frontend:** React 18, Vite, Tailwind CSS, React Router v6
-- **Backend / Database:** Supabase (PostgreSQL + Row Level Security + Auth)
-- **AI:** Google Gemini API through an authenticated Supabase Edge Function
-- **Icons:** Lucide React
-- **Notifications:** react-hot-toast
+## Requirements
 
----
+- Node.js 22.13+ or 24+
+- npm
+- A Supabase project
+- A Gemini API key for AI recommendations, funding checks, and follow-up questions
+- For Android builds: JDK 21 and Android SDK / Android Studio
 
-## Setup Instructions
+## Setup
 
-### 1. Prerequisites
-
-- Node.js 22 or later
-- A [Supabase](https://supabase.com) account (free tier is sufficient)
-- A [Google AI Studio](https://aistudio.google.com) API key for Gemini
-
-### 2. Clone / unzip and install
+### 1. Install dependencies
 
 ```bash
-cd edupath-sa
 npm install
 ```
 
-### 3. Create and configure your Supabase project
+### 2. Configure Supabase
 
-1. Go to [supabase.com](https://supabase.com) and create a new project.
-2. In your project dashboard, go to **SQL Editor**.
-3. Copy the contents of `supabase/schema.sql` and run it.
-   - This creates the tables, Row Level Security policies, signup trigger and starter content used by the app.
-   - If you already ran the earlier schema, run `supabase/migrations/20261024000000_pathway_planning.sql` in the SQL Editor to add saved pathways, pathway tasks and their RLS policies.
-4. In **Authentication → Providers → Email**, enable email sign-in.
+1. Create or select a Supabase project.
+2. Copy `.env.example` to `.env`.
+3. Set the project's URL and **publishable (anon) key**:
 
-### 4. Configure environment variables
-
-Copy `.env.example` to `.env`, then set the Supabase project URL and publishable (anon) key:
-
-```
-VITE_SUPABASE_URL=https://your-project-ref.supabase.co
-VITE_SUPABASE_ANON_KEY=your-anon-key
-```
-
-**Where to find these:**
-- Supabase URL and anon key: Supabase Dashboard → Settings → API
-
-The Supabase publishable/anon key is intended for browser use; access to student records is restricted by the database's Row Level Security policies. Never put a Supabase service-role/secret key in the app.
-
-### 5. Configure Gemini securely
-
-1. Create a Gemini API key in [Google AI Studio](https://aistudio.google.com).
-2. In Supabase Dashboard → **Edge Functions → Secrets**, add a secret named `GEMINI_API_KEY` with the new key. Do not add it to `.env`, Vite variables, or the Android app.
-3. Install and sign in to the [Supabase CLI](https://supabase.com/docs/guides/cli):
-
-   ```bash
-   npx supabase@latest login
+   ```dotenv
+   VITE_SUPABASE_URL=https://your-project-ref.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-supabase-publishable-or-anon-key
    ```
 
-4. From the project root, link the project and deploy the authenticated function (replace the placeholder with the project reference from the Supabase URL):
+   Find these in the Supabase dashboard under **Project Settings → API**.
+4. In **Authentication → Providers → Email**, enable email sign-in.
+5. Apply the database schema:
+
+   - For a new project, run [`supabase/schema.sql`](./supabase/schema.sql) in the Supabase SQL Editor.
+   - If the project already has the original EduPath schema, apply the saved-pathway and task migration instead. Link the project and run:
+
+     ```bash
+     npx supabase@latest login
+     npx supabase@latest link --project-ref your-project-ref
+     npx supabase@latest db push
+     ```
+
+     This applies migrations in `supabase/migrations/`, including [`20261024000000_pathway_planning.sql`](./supabase/migrations/20261024000000_pathway_planning.sql). Do not run the full schema over an already configured database.
+
+The app uses the publishable/anon key in the browser; Row Level Security should remain enabled for learner-owned data. **Never put a Supabase service-role/secret key in `.env`, the web app, or the Android app.**
+
+### 3. Configure and deploy Gemini
+
+1. Create an API key in [Google AI Studio](https://aistudio.google.com).
+2. Add it in Supabase under **Edge Functions → Secrets** with the name `GEMINI_API_KEY`. Do not add a Gemini key to `.env` or any `VITE_` variable.
+3. Link the Supabase project if you have not already, replacing the placeholder with your project reference:
 
    ```bash
    npx supabase@latest link --project-ref your-project-ref
    npx supabase@latest functions deploy gemini
    ```
 
-The app calls this function for pathway recommendations, live funding checks and follow-up questions. Report-card autofill is separate: it uses bundled, on-device OCR and PDF text extraction, so report files are not sent to Gemini. The first OCR scan may take longer while the local recognition engine loads. Pathway research uses Google Search grounding and includes returned research links; learners should still verify admission rules on the official programme page. The function requires a signed-in account; guest mode cannot make Gemini requests. The API key remains on the server rather than inside the web bundle or APK.
+The function requires a signed-in user. It serves pathway recommendations, grounded pathway research, funding-status checks, and follow-up answers. Report-card files are handled separately in the app and are not uploaded to Gemini.
 
-### 6. Run the development server
+### 4. Run the website locally
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173)
-
-### 7. Build for production
+Open the local URL printed by Vite (normally `http://localhost:5173`). To create a production web build:
 
 ```bash
 npm run build
+npm run preview
 ```
 
-Deploy the `dist/` folder to Vercel, Netlify or any static host.
+Deploy the generated `dist/` directory to a static web host. Deploying the website is a separate step from building the Android app.
 
-### 8. Build the Android APK
+## Report-card autofill
 
-EduPath SA uses Capacitor to package the web app as an Android application. Install:
+The uploader accepts JPG, PNG, WEBP, and PDF files up to 5 MB. It uses PDF.js to read selectable PDF text and Tesseract.js for local OCR, including scanned images and scanned PDF pages. The English OCR model and runtime are bundled with the app; report files are not sent to Gemini.
 
-- Node.js 22 or later
-- Android Studio with the Android SDK and Android platform tools
-- JDK 21 (Android Studio can provide its bundled runtime)
+Autofill is best-effort. Clear, well-lit scans with full subject names and visible marks work best. The recogniser supports common South African subject labels and some abbreviations; it may not recognise every school’s layout, language, or grading format. Check and correct every result before using it. If recognition fails, enter the marks manually.
 
-Add the Android project once:
+Run the report-card parser checks with:
 
 ```bash
-npx cap add android
+node --test src/lib/reportCardParser.test.js
 ```
 
-Build the web app and sync it into Android:
+## Build the Android APK
 
-```bash
-npm run android:sync
-```
+The Android project is already included in `android/`; you do not need to run `npx cap add android` again.
 
-Then open the Android project in Android Studio:
+1. Install JDK 21 and Android SDK / Android Studio.
+2. Configure `.env` with the Supabase URL and publishable key, then build and sync the website into Capacitor:
+
+   ```bash
+   npm run android:sync
+   ```
+
+3. Build a debug APK using the Gradle wrapper:
+
+   ```powershell
+   cd android
+   .\gradlew.bat assembleDebug
+   ```
+
+   On macOS or Linux, run `./gradlew assembleDebug` from the `android/` directory.
+4. Find the debug APK at `android/app/build/outputs/apk/debug/app-debug.apk`. Transfer it to an Android device and install it for testing.
+
+Alternatively, open the project in Android Studio:
 
 ```bash
 npm run android:open
 ```
 
-In Android Studio, wait for Gradle sync, then choose **Build → Build Bundle(s) / APK(s) → Build APK(s)**. The debug APK is generated under `android/app/build/outputs/apk/debug/`. For sharing outside development, create a signed release APK using **Build → Generate Signed Bundle / APK**.
+For distribution, create a signed release build in Android Studio using **Build → Generate Signed Bundle / APK**. Do not commit signing keys or passwords.
 
-In the Android app, the system Back button closes the navigation drawer first, then returns to the previous screen. A visible Back button is also available on app subpages and sign-in screens.
+## Security and data
 
-The app requires an internet connection for Supabase and Gemini features. Set the Supabase variables in `.env`, configure `GEMINI_API_KEY` as an Edge Function secret, and deploy the function before building the APK.
+- `.env`, local Supabase CLI state, Android build output, and signing keys are ignored by Git.
+- Gemini credentials belong in Supabase Edge Function secrets.
+- Learner records and saved planning data should be protected by the database's Row Level Security policies.
+- Gemini guidance and extracted marks may be incomplete or incorrect. Confirm admission, programme, and funding information with official institutions and funders.
 
----
+## Project structure
 
-## Supabase Configuration
-
-### Enable email auth
-
-In Supabase Dashboard → Authentication → Providers → Email: make sure Email is enabled.
-
-For development, you can disable email confirmation:
-Authentication → Settings → **Disable email confirmations** (optional, for testing only).
-
-### Row Level Security
-
-All tables have RLS enabled. Policies ensure:
-- Students can only read/write their own data
-- Funding and support resources are publicly readable
-- Only admins can manage content
-
----
-
-## Project Structure
-
-```
+```text
 src/
-├── context/
-│   └── AuthContext.jsx          # Supabase auth + profile state
-├── lib/
-│   ├── supabase.js              # Supabase client
-│   └── gemini.js                # Google Gemini AI integration
-├── pages/
-│   ├── Landing.jsx              # Public landing page
-│   ├── Login.jsx
-│   ├── Register.jsx
-│   ├── Dashboard.jsx            # Student home dashboard
-│   ├── PathwayAdvisor.jsx       # 🤖 AI Pathway Advisor (Gemini)
-│   ├── ApplicationTracker.jsx  # Application status tracker
-│   ├── FundingDirectory.jsx     # Bursaries & NSFAS
-│   ├── CostCalculator.jsx       # Study budget calculator
-│   ├── WellnessSupport.jsx      # Wellness & crisis support
-│   ├── AcademicProgress.jsx     # Goals & learning resources
-│   └── Profile.jsx              # User profile
 ├── components/
-│   ├── Layout.jsx               # App shell
+│   ├── Layout.jsx
 │   ├── Sidebar.jsx
-│   ├── TopBar.jsx
-│   └── Spinner.jsx
-├── App.jsx                      # Routes
-├── main.jsx
-└── index.css                    # Tailwind + custom classes
+│   └── SubjectUploader.jsx
+├── context/
+│   └── AuthContext.jsx
+├── lib/
+│   ├── aps.js
+│   ├── gemini.js
+│   ├── reportCardOcr.js
+│   ├── reportCardParser.js
+│   └── supabase.js
+└── pages/
+    ├── ApplicationTracker.jsx
+    ├── ApsCalculator.jsx
+    ├── Dashboard.jsx
+    ├── Landing.jsx
+    ├── Login.jsx
+    └── PathwayAdvisor.jsx
+
+android/                       # Capacitor Android project
 supabase/
-└── schema.sql                   # Full DB schema + seed data
+├── functions/gemini/          # Authenticated Gemini Edge Function
+├── migrations/                # Incremental database migrations
+└── schema.sql                 # Full schema for new Supabase projects
 ```
-
----
-
-## Disclaimer
-
-EduPath SA is an educational guidance tool. All AI recommendations and funding eligibility matches are for information purposes only — they are not a guarantee of admission or funding approval. Always verify information against official institution and funder websites.
 
 ---
 
