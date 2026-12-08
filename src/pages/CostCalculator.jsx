@@ -1,208 +1,427 @@
 import { useState, useEffect } from 'react'
-import { Save, Trash2 } from 'lucide-react'
+import { Calculator, Save, Trash2, RefreshCw } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../lib/supabase'
+import { getCostPlans, createCostPlan, updateCostPlan, deleteCostPlan, calculateTotal, calculateMonthlyTotal, formatCurrency } from '../lib/costPlanApi'
+import { getFundingOpportunities } from '../lib/fundingApi'
 import toast from 'react-hot-toast'
-
-const COST_FIELDS = [
-  { key: 'tuition',       label: 'Tuition / Registration fees' },
-  { key: 'accommodation', label: 'Accommodation / Res fees' },
-  { key: 'transport',     label: 'Transport / Travel' },
-  { key: 'food',          label: 'Food / Groceries' },
-  { key: 'books',         label: 'Textbooks & Stationery' },
-  { key: 'data',          label: 'Data / Internet' },
-  { key: 'other',         label: 'Other expenses' },
-]
-
-const INCOME_FIELDS = [
-  { key: 'bursary_income',  label: 'Bursary / Scholarship' },
-  { key: 'nsfas_income',    label: 'NSFAS funding' },
-  { key: 'personal_income', label: 'Personal / Family contribution' },
-]
-
-const BLANK_PLAN = { label: 'My Budget', institution: '',
-  tuition: '', accommodation: '', transport: '', food: '', books: '', data: '', other: '',
-  bursary_income: '', nsfas_income: '', personal_income: '' }
-
-function fmt(n) {
-  return `R ${Number(n || 0).toLocaleString('en-ZA', { minimumFractionDigits: 0 })}`
-}
+import { useI18n } from '../context/I18nContext'
 
 export default function CostCalculator() {
-  const { user } = useAuth()
-  const [plans,  setPlans]  = useState([])
-  const [form,   setForm]   = useState(BLANK_PLAN)
-  const [editId, setEditId] = useState(null)
-  const [saving, setSaving] = useState(false)
+  const { user, profile } = useAuth()
+  const { tr } = useI18n()
+  const [costPlans, setCostPlans] = useState([])
+  const [currentCostPlan, setCurrentCostPlan] = useState({
+    label: 'My Budget',
+    institution: '',
+    tuition: 0,
+    registration: 0,
+    accommodation: 0,
+    transport: 0,
+    food: 0,
+    books: 0,
+    internet: 0,
+    other: 0
+  })
+  const [fundingAmount, setFundingAmount] = useState(0)
+  const [editingPlanId, setEditingPlanId] = useState(null)
 
-  useEffect(() => { fetchPlans() }, [user])
-
-  async function fetchPlans() {
-    if (!user) return
-    const { data } = await supabase.from('cost_plans').select('*').eq('user_id', user.id).order('created_at', { ascending: false })
-    setPlans(data || [])
-  }
-
-  function totalCosts(f) { return COST_FIELDS.reduce((sum, { key }) => sum + (parseFloat(f[key]) || 0), 0) }
-  function totalIncome(f) { return INCOME_FIELDS.reduce((sum, { key }) => sum + (parseFloat(f[key]) || 0), 0) }
-  function gap(f) { return totalCosts(f) - totalIncome(f) }
-
-  const activeTotals = { costs: totalCosts(form), income: totalIncome(form), gap: gap(form) }
-  const set = k => e => setForm(v => ({ ...v, [k]: e.target.value }))
-
-  async function savePlan() {
-    setSaving(true)
-    const payload = {
-      ...form, user_id: user.id,
-      ...Object.fromEntries([...COST_FIELDS, ...INCOME_FIELDS].map(({ key }) => [key, parseFloat(form[key]) || 0])),
-      updated_at: new Date().toISOString(),
+  useEffect(() => {
+    if (user) {
+      loadCostPlans()
     }
-    if (editId) {
-      const { error } = await supabase.from('cost_plans').update(payload).eq('id', editId)
-      if (!error) toast.success('Plan updated'); else toast.error(error.message)
-    } else {
-      const { error } = await supabase.from('cost_plans').insert(payload)
-      if (!error) toast.success('Plan saved'); else toast.error(error.message)
+  }, [user])
+
+  async function loadCostPlans() {
+    try {
+      const data = await getCostPlans()
+      setCostPlans(data)
+      if (data.length > 0) {
+        setCurrentCostPlan(data[0])
+      }
+    } catch (error) {
+      toast.error('Failed to load cost plans: ' + error.message)
     }
-    setSaving(false); fetchPlans(); setForm(BLANK_PLAN); setEditId(null)
   }
 
-  async function deletePlan(id) {
-    if (!confirm('Delete this plan?')) return
-    await supabase.from('cost_plans').delete().eq('id', id)
-    toast.success('Deleted'); fetchPlans()
-    if (editId === id) { setForm(BLANK_PLAN); setEditId(null) }
+  const totalAnnual = calculateTotal(currentCostPlan)
+  const totalMonthly = calculateMonthlyTotal(currentCostPlan)
+  const fundingGap = totalAnnual - fundingAmount
+  const fundingGapPercentage = totalAnnual > 0 ? ((fundingGap / totalAnnual) * 100).toFixed(1) : 0
+
+  function handleInputChange(e) {
+    const { name, value } = e.target
+    const numValue = value ? parseFloat(value) : 0
+    setCurrentCostPlan(prev => ({ ...prev, [name]: numValue }))
   }
 
-  function loadPlan(plan) {
-    setForm({ ...plan }); setEditId(plan.id)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+  async function handleSave() {
+    if (!user) {
+      toast.error('Please sign in to save your budget')
+      return
+    }
+
+    try {
+      if (editingPlanId) {
+        const updated = await updateCostPlan(editingPlanId, currentCostPlan)
+        setCostPlans(prev => prev.map(p => p.id === editingPlanId ? updated : p))
+        toast.success('Budget updated')
+      } else {
+        const created = await createCostPlan(currentCostPlan)
+        setCostPlans(prev => [created, ...prev])
+        toast.success('Budget saved')
+      }
+      setEditingPlanId(editingPlanId || created.id)
+    } catch (error) {
+      toast.error('Failed to save budget: ' + error.message)
+    }
+  }
+
+  async function handleDelete(id) {
+    if (!window.confirm('Delete this budget plan?')) return
+    try {
+      await deleteCostPlan(id)
+      setCostPlans(prev => prev.filter(p => p.id !== id))
+      toast.success('Budget deleted')
+      setCurrentCostPlan({
+        label: 'My Budget',
+        institution: '',
+        tuition: 0,
+        registration: 0,
+        accommodation: 0,
+        transport: 0,
+        food: 0,
+        books: 0,
+        internet: 0,
+        other: 0
+      })
+      setEditingPlanId(null)
+    } catch (error) {
+      toast.error('Failed to delete budget: ' + error.message)
+    }
+  }
+
+  function loadCostPlan(plan) {
+    setCurrentCostPlan({
+      label: plan.label || 'My Budget',
+      institution: plan.institution || '',
+      tuition: plan.tuition || 0,
+      registration: plan.registration || 0,
+      accommodation: plan.accommodation || 0,
+      transport: plan.transport || 0,
+      food: plan.food || 0,
+      books: plan.books || 0,
+      internet: plan.internet || 0,
+      other: plan.other || 0
+    })
+    setEditingPlanId(plan.id)
   }
 
   return (
     <div className="space-y-8">
+      {/* Page header */}
       <div className="border-b border-stone-300 pb-8">
-        <p className="section-label mb-3">Planner</p>
-        <h1 className="page-title">Cost Calculator</h1>
-        <p className="page-sub">Estimate your study expenses and see your funding gap.</p>
+        <p className="section-label mb-3">{tr('costs')}</p>
+        <h1 className="page-title">{tr('cost_calculator')}</h1>
+        <p className="page-sub">{tr('cost_calculator_subtitle')}</p>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-8">
-        {/* Form */}
+        {/* Cost input form */}
         <div className="lg:col-span-2 space-y-6">
-          <div>
-            <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">{editId ? 'Edit Plan' : 'New Budget Plan'}</h2>
-            <div className="grid sm:grid-cols-2 gap-4 mb-6">
-              <div>
-                <label className="label">Plan name</label>
-                <input className="input" placeholder="e.g. UP BSc 2025" value={form.label} onChange={set('label')} />
-              </div>
+          <div className="bg-white rounded-xl border border-stone-200 p-6">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="font-serif text-xl font-semibold text-stone-900">Study Cost Breakdown</h2>
+              {editingPlanId && (
+                <button
+                  onClick={() => setEditingPlanId(null)}
+                  className="text-xs text-stone-500 hover:text-stone-700"
+                >
+                  Start new plan
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-6">
               <div>
                 <label className="label">Institution (optional)</label>
-                <input className="input" placeholder="e.g. University of Pretoria" value={form.institution} onChange={set('institution')} />
+                <input
+                  type="text"
+                  name="institution"
+                  value={currentCostPlan.institution}
+                  onChange={handleInputChange}
+                  placeholder="e.g. University of Cape Town"
+                  className="input"
+                />
               </div>
-            </div>
 
-            <div className="grid sm:grid-cols-2 gap-8">
-              <div>
-                <h3 className="section-label mb-4">Annual Costs (R)</h3>
-                <div className="border border-stone-300 divide-y divide-stone-300">
-                  {COST_FIELDS.map(({ key, label }) => (
-                    <div key={key} className="flex items-center justify-between px-4 py-2.5 bg-stone-100">
-                      <label className="text-xs text-stone-600">{label}</label>
-                      <input type="number" min="0" step="100" className="input w-28 text-right text-xs py-1 px-2"
-                        placeholder="0" value={form[key]} onChange={set(key)} />
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between px-4 py-3 bg-stone-200">
-                    <span className="text-xs font-semibold uppercase tracking-widest">Total costs</span>
-                    <span className="font-semibold text-sm">{fmt(activeTotals.costs)}</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Tuition</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="tuition"
+                      value={currentCostPlan.tuition || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
                   </div>
+                  <p className="text-xs text-stone-500 mt-1">Annual tuition fees</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Registration</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="registration"
+                      value={currentCostPlan.registration || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">One-time registration fee</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Accommodation</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="accommodation"
+                      value={currentCostPlan.accommodation || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">Monthly accommodation cost</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Transport</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="transport"
+                      value={currentCostPlan.transport || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">Monthly transport cost</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Food</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="food"
+                      value={currentCostPlan.food || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">Monthly food cost</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Books</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="books"
+                      value={currentCostPlan.books || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">Annual books and supplies</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Internet</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="internet"
+                      value={currentCostPlan.internet || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">Monthly internet/data</p>
+                </div>
+
+                <div className="bg-stone-50 p-4 rounded-lg">
+                  <label className="label text-sm uppercase tracking-wider text-stone-600">Other</label>
+                  <div className="mt-2 relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      name="other"
+                      value={currentCostPlan.other || ''}
+                      onChange={handleInputChange}
+                      placeholder="0"
+                      className="input pl-8"
+                    />
+                  </div>
+                  <p className="text-xs text-stone-500 mt-1">Other monthly expenses</p>
                 </div>
               </div>
 
-              <div>
-                <h3 className="section-label mb-4">Annual Funding (R)</h3>
-                <div className="border border-stone-300 divide-y divide-stone-300">
-                  {INCOME_FIELDS.map(({ key, label }) => (
-                    <div key={key} className="flex items-center justify-between px-4 py-2.5 bg-stone-100">
-                      <label className="text-xs text-stone-600">{label}</label>
-                      <input type="number" min="0" step="100" className="input w-28 text-right text-xs py-1 px-2"
-                        placeholder="0" value={form[key]} onChange={set(key)} />
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between px-4 py-3 bg-stone-200">
-                    <span className="text-xs font-semibold uppercase tracking-widest">Total funding</span>
-                    <span className="font-semibold text-sm">{fmt(activeTotals.income)}</span>
+              <div className="pt-6 border-t border-stone-200">
+                <div className="flex items-center justify-between mb-6">
+                  <h3 className="font-semibold text-stone-900">Available Funding (optional)</h3>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-500">R</span>
+                    <input
+                      type="number"
+                      value={fundingAmount || ''}
+                      onChange={e => setFundingAmount(e.target.value ? parseFloat(e.target.value) : 0)}
+                      placeholder="0"
+                      className="input w-32 pl-8"
+                    />
                   </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 mb-6">
+                  <div className="bg-stone-100 p-4 rounded-lg text-center">
+                    <div className="text-sm text-stone-500 uppercase tracking-wider">Annual Total</div>
+                    <div className="text-2xl font-bold text-ink mt-1">{formatCurrency(totalAnnual)}</div>
+                  </div>
+                  <div className="bg-stone-100 p-4 rounded-lg text-center">
+                    <div className="text-sm text-stone-500 uppercase tracking-wider">Monthly Total</div>
+                    <div className="text-2xl font-bold text-ink mt-1">{formatCurrency(totalMonthly)}</div>
+                  </div>
+                </div>
+
+                {fundingAmount > 0 && (
+                  <div className={`p-4 rounded-lg ${fundingGap <= 0 ? 'bg-emerald-50 border border-emerald-200' : 'bg-amber-50 border border-amber-200'}`}>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-medium text-stone-700">
+                        Funding Gap: {fundingGap <= 0 ? 'Fully Funded' : `${Math.abs(fundingGapPercentage)}% unfunded`}
+                      </span>
+                      <span className={`text-lg font-bold ${fundingGap <= 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {formatCurrency(fundingGap)}
+                      </span>
+                    </div>
+                    <div className="w-full bg-stone-200 rounded-full h-2">
+                      <div
+                        className={`h-2 rounded-full ${fundingGap <= 0 ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                        style={{ width: `${Math.min(100, fundingGapPercentage)}%` }}
+                      />
+                    </div>
+                    <div className="text-xs text-stone-500 mt-1">
+                      {fundingGap <= 0
+                        ? 'Your funding covers all costs!'
+                        : `You need to find ${formatCurrency(fundingGap)} more for this year.`}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex gap-3">
+                  <button
+                    onClick={handleSave}
+                    className="btn-primary flex-1 flex items-center justify-center gap-2"
+                  >
+                    <Save size={18} />
+                    {editingPlanId ? 'Update Budget' : 'Save Budget'}
+                  </button>
+                  {editingPlanId && (
+                    <button
+                      onClick={() => setEditingPlanId(null)}
+                      className="btn-secondary flex items-center justify-center gap-2"
+                    >
+                      <RefreshCw size={16} />
+                      New
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
-
-            <button onClick={savePlan} disabled={saving}
-              className="btn-primary mt-6 flex items-center gap-2 py-2.5 px-6">
-              <Save size={14} /> {editId ? 'Update Plan' : 'Save Plan'}
-            </button>
           </div>
         </div>
 
-        {/* Summary */}
-        <div className="space-y-5">
-          <div>
-            <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">Budget Summary</h2>
-            <div className="border border-stone-300 divide-y divide-stone-300">
-              <div className="flex justify-between px-5 py-3.5 bg-stone-100">
-                <span className="text-xs text-stone-500">Total annual costs</span>
-                <span className="font-medium text-sm">{fmt(activeTotals.costs)}</span>
-              </div>
-              <div className="flex justify-between px-5 py-3.5 bg-stone-100">
-                <span className="text-xs text-stone-500">Total funding</span>
-                <span className="font-medium text-sm">{fmt(activeTotals.income)}</span>
-              </div>
-              <div className="flex justify-between px-5 py-4 bg-stone-200">
-                <span className="font-semibold text-sm">Funding gap</span>
-                <span className={`font-bold text-sm ${activeTotals.gap > 0 ? 'text-red-700' : 'text-stone-700'}`}>
-                  {activeTotals.gap > 0 ? fmt(activeTotals.gap) : 'Fully covered ✓'}
-                </span>
-              </div>
-              <div className="flex justify-between px-5 py-3.5 bg-stone-100">
-                <span className="text-xs text-stone-500">Monthly estimate</span>
-                <span className="text-xs text-stone-700">{fmt(activeTotals.costs / 12)}/mo</span>
-              </div>
+        {/* Saved plans */}
+        <div className="lg:col-span-1 space-y-6">
+          <div className="bg-white rounded-xl border border-stone-200 p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-serif text-xl font-semibold text-stone-900">Saved Plans</h2>
+              {costPlans.length > 0 && (
+                <button
+                  onClick={() => setCurrentCostPlan({
+                    label: 'My Budget',
+                    institution: '',
+                    tuition: 0,
+                    registration: 0,
+                    accommodation: 0,
+                    transport: 0,
+                    food: 0,
+                    books: 0,
+                    internet: 0,
+                    other: 0
+                  })}
+                  className="text-xs text-ink hover:underline"
+                >
+                  Clear
+                </button>
+              )}
             </div>
 
-            {activeTotals.gap > 0 && (
-              <div className="mt-3 border border-stone-300 px-4 py-3 text-xs text-stone-500">
-                You have a funding gap of {fmt(activeTotals.gap)}. Consider applying for additional bursaries in the Funding Directory.
-              </div>
-            )}
-          </div>
-
-          {/* Saved plans */}
-          {plans.length > 0 && (
-            <div>
-              <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">Saved Plans</h2>
-              <div className="border border-stone-300 divide-y divide-stone-300">
-                {plans.map(p => (
-                  <div key={p.id} className="flex items-center justify-between px-4 py-3 bg-stone-100 hover:bg-stone-200 transition-colors">
-                    <div>
-                      <div className="text-xs font-semibold">{p.label}</div>
-                      {p.institution && <div className="text-2xs text-stone-400 uppercase tracking-wider">{p.institution}</div>}
-                      <div className="text-2xs text-stone-400 mt-0.5">
-                        Gap: {gap(p) > 0
-                          ? <span className="text-red-600">{fmt(gap(p))}</span>
-                          : <span>covered</span>}
+            {costPlans.length === 0 ? (
+              <p className="text-stone-500 text-sm">No saved budget plans yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {costPlans.map(plan => (
+                  <div
+                    key={plan.id}
+                    className={`p-4 rounded-lg border cursor-pointer transition-colors ${
+                      editingPlanId === plan.id
+                        ? 'bg-blue-50 border-blue-200'
+                        : 'bg-stone-50 border-stone-200 hover:border-stone-300'
+                    }`}
+                    onClick={() => loadCostPlan(plan)}
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h3 className="font-medium text-stone-900">{plan.label}</h3>
+                        {plan.institution && (
+                          <p className="text-xs text-stone-500">{plan.institution}</p>
+                        )}
+                        <p className="text-sm text-stone-600 mt-2">
+                          {formatCurrency(plan.total_annual)} / year
+                        </p>
                       </div>
-                    </div>
-                    <div className="flex gap-1 items-center">
-                      <button onClick={() => loadPlan(p)} className="text-2xs uppercase tracking-widest underline underline-offset-2 hover:no-underline px-2">Edit</button>
-                      <button onClick={() => deletePlan(p.id)} className="p-1.5 text-stone-400 hover:text-ink transition-colors"><Trash2 size={13} /></button>
+                      <button
+                        onClick={e => {
+                          e.stopPropagation()
+                          handleDelete(plan.id)
+                        }}
+                        className="text-stone-400 hover:text-rose-600"
+                      >
+                        <Trash2 size={16} />
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

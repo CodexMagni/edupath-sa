@@ -2,18 +2,24 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Hull design tokens ─────────────────────────────── */
+/* ─── EduPath SA design tokens ───────────────────────── */
 :root {
-  --pageBG:   #f4f4f0;
-  --pageText: #000000;
-  --border:   #000000;
-  --border-muted: #d4d4ce;
-  --border-faint:  #e5e5e0;
+  --brand-navy: #f2f2f0;
+  --brand-red: #a8d5a2;
+  --brand-blue: #c9c6d6;
+  --brand-cream: #17171a;
+  --brand-teal: #d6e5d0;
+  --pageBG: #050505;
+  --pageText: #ececee;
+  --border: #1d1d1f;
+  --border-muted: #2a2a2d;
+  --border-faint: #151516;
+  color-scheme: dark;
 }
 
 @layer base {
   html {
-    font-family: 'DM Sans', system-ui, sans-serif;
+    font-family: 'Inter', system-ui, sans-serif;
     font-feature-settings: 'kern' 1, 'liga' 1;
     -webkit-font-smoothing: antialiased;
   }
@@ -24,64 +30,103 @@
 
   /* Scrollbar — thin, warm-toned */
   ::-webkit-scrollbar { width: 4px; height: 4px; }
-  ::-webkit-scrollbar-track { background: #ededea; }
-  ::-webkit-scrollbar-thumb { background: #b4b4ac; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2a2a2d; border-radius: 9999px; }
 
   h1, h2, h3, h4, h5, h6 { letter-spacing: -0.02em; font-weight: 600; }
+  /* Instrument Serif has one weight; never fake-bold it */
+  .font-serif { font-weight: 400 !important; }
+  ::selection { background: rgba(168, 213, 162, 0.3); color: #fff; }
+  /* Gentle ambient light behind every page */
+  body {
+    background-image: radial-gradient(60% 40% at 50% -10%, rgba(168,213,162,.07), transparent 70%);
+    background-attachment: fixed;
+  }
 }
 
 @layer components {
   /* ── Cards ─────────────────────────── */
   .card {
-    @apply bg-stone-100 border border-stone-300 p-6;
+    @apply bg-white border border-stone-200 p-6 shadow-float;
+    border-radius: 1.5rem;
+    background-image: linear-gradient(180deg, rgba(255,255,255,.025), rgba(255,255,255,0));
   }
   .card-hover {
-    @apply card hover:border-ink transition-colors duration-150 cursor-pointer;
+    @apply card hover:border-stone-300 hover:shadow-glow transition duration-300 cursor-pointer;
   }
   .card-inset {
-    @apply bg-stone-200 border border-stone-300 p-5;
+    @apply bg-stone-100 border border-stone-200 p-5;
+    border-radius: 1.25rem;
+  }
+  /* Immersive dark card (event-invite style) */
+  .card-night {
+    @apply relative overflow-hidden bg-night text-snow p-6 border border-stone-200;
+    border-radius: 1.75rem;
+  }
+  .card-night::before {
+    content: '';
+    @apply absolute inset-0 bg-aurora opacity-90 pointer-events-none;
+  }
+  .card-night > * { position: relative; }
+  /* Frosted glass panel, for use on dark or photo backgrounds */
+  .glass {
+    @apply bg-snow/5 border border-snow/10 text-snow backdrop-blur-xl;
+    border-radius: 1.25rem;
   }
 
   /* ── Buttons ────────────────────────── */
   .btn-primary {
-    @apply bg-ink text-stone-100 font-medium px-5 py-2.5 text-sm
-           hover:bg-stone-800 active:bg-stone-950
+    @apply bg-ink text-white font-medium px-5 py-2.5 text-sm
+           hover:bg-accent active:bg-accent-hover hover:-translate-y-px
            disabled:opacity-40 disabled:cursor-not-allowed
-           transition-colors duration-150 border border-ink;
+           transition duration-200 border border-ink hover:border-accent
+           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    border-radius: 9999px;
+  }
+  .btn-glow {
+    @apply bg-sunset-deep text-white font-medium px-5 py-2.5 text-sm shadow-glow
+           hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed
+           transition duration-150
+           focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+    border-radius: 9999px;
   }
   .btn-secondary {
     @apply bg-transparent text-ink font-medium px-5 py-2.5 text-sm
-           border border-stone-400 hover:border-ink
+           border border-stone-300 hover:border-stone-500 hover:bg-snow/5
            disabled:opacity-40 disabled:cursor-not-allowed
            transition-colors duration-150;
+    border-radius: 9999px;
   }
   .btn-ghost {
     @apply bg-transparent text-stone-600 font-medium px-4 py-2 text-sm
            hover:text-ink hover:bg-stone-200
            transition-colors duration-150;
+    border-radius: 9999px;
   }
   .btn-danger {
-    @apply bg-danger text-stone-100 font-medium px-5 py-2.5 text-sm
-           hover:opacity-80 transition-opacity duration-150 border border-danger;
+    @apply bg-danger text-white font-medium px-5 py-2.5 text-sm
+           hover:opacity-85 transition-opacity duration-150 border border-danger;
+    border-radius: 9999px;
   }
 
   /* ── Form inputs ─────────────────────── */
   .input {
-    @apply bg-stone-100 border border-stone-400 text-ink w-full
+    @apply bg-stone-100 border border-stone-300 text-ink w-full
            px-3.5 py-2.5 text-sm font-normal
-           focus:outline-none focus:border-ink
+           focus:outline-none focus:border-accent focus:ring-4 focus:ring-accent/15
            placeholder:text-stone-400
-           transition-colors duration-150;
+           transition duration-150;
+    border-radius: 0.9rem;
   }
   .input:disabled { @apply opacity-50 cursor-not-allowed; }
   .label {
-    @apply block text-xs font-medium text-stone-600 uppercase tracking-widest mb-1.5;
+    @apply block text-xs font-medium text-stone-600 mb-1.5;
   }
 
   /* ── Badge / tag ─────────────────────── */
   .badge {
-    @apply inline-flex items-center px-2 py-0.5 text-2xs font-medium
-           uppercase tracking-widest border;
+    @apply inline-flex items-center px-2.5 py-0.5 text-2xs font-semibold
+           uppercase tracking-wider border rounded-full backdrop-blur;
   }
   .badge-ink    { @apply badge bg-ink text-stone-100 border-ink; }
   .badge-muted  { @apply badge bg-transparent text-stone-600 border-stone-400; }
@@ -93,16 +138,18 @@
   /* ── Navigation links ────────────────── */
   .nav-link {
     @apply flex items-center gap-2.5 px-3 py-2 text-sm font-medium
-           text-stone-600 hover:text-ink hover:bg-stone-200
+           text-stone-500 hover:text-ink hover:bg-snow/5
            transition-colors duration-150;
+    border-radius: 9999px;
   }
   .nav-link-active {
     @apply flex items-center gap-2.5 px-3 py-2 text-sm font-medium
-           text-ink bg-stone-200 border-l-2 border-ink;
+           text-ink bg-snow/10 ring-1 ring-snow/10;
+    border-radius: 9999px;
   }
 
   /* ── Divider ─────────────────────────── */
-  .divider { @apply border-t border-stone-300; }
+  .divider { @apply border-t border-stone-200; }
 
   /* ── Section heading ─────────────────── */
   .section-label {
@@ -116,9 +163,41 @@
 
   /* ── Page heading ────────────────────── */
   .page-title {
-    @apply font-serif text-3xl md:text-4xl tracking-tighter text-ink;
+    @apply font-sans font-medium text-3xl md:text-5xl tracking-tighter text-ink;
   }
   .page-sub {
     @apply text-sm text-stone-500 mt-1;
   }
+}
+
+@layer utilities {
+  /* Big outlined numerals for numbered panels ("01", "02" …) */
+  .numeral {
+    @apply font-serif italic leading-none;
+    color: #f2f2f0;
+    -webkit-text-stroke: 0;
+    text-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  }
+  .float-slow { animation: float 6s ease-in-out infinite; }
+  @keyframes twinkle { 0%, 100% { opacity: .15; transform: scale(.85); } 50% { opacity: .7; transform: scale(1); } }
+  @keyframes float {
+    0%, 100% { transform: translateY(0) rotate(var(--tilt, 0deg)); }
+    50% { transform: translateY(-8px) rotate(var(--tilt, 0deg)); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .float-slow { animation: none; }
+  }
+
+  /* Horizontal scrollers that still scroll but hide the bar */
+  .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+
+  /* Italic serif accent words in headings ("the best", "Community") */
+  .serif-accent { @apply font-serif italic font-normal tracking-normal text-stone-600; }
+
+  /* Soft fade at both edges of a moving strip */
+  .edge-fade {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
 }

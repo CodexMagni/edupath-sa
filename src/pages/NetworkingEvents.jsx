@@ -1,4 +1,5 @@
 import { ExternalLink, Users, MapPin, Calendar, Rss } from 'lucide-react'
+import { useI18n } from '../context/I18nContext'
 
 // Curated SA professional communities & events by field of study
 const FIELDS = [
@@ -99,12 +100,13 @@ const TYPE_META = {
 }
 
 export default function NetworkingEvents() {
+  const { tr } = useI18n()
   return (
     <div className="space-y-8">
       <div className="border-b border-stone-300 pb-8">
-        <p className="section-label mb-3">Network</p>
-        <h1 className="page-title">Networking & Events</h1>
-        <p className="page-sub">Professional communities, conferences and meetups by field of study — start building your network now.</p>
+        <p className="section-label mb-3">{tr('network')}</p>
+        <h1 className="page-title">{tr('events_title')}</h1>
+        <p className="page-sub">{tr('events_subtitle')}</p>
       </div>
 
       {/* Intro callout */}

@@ -5,10 +5,24 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "predev": "node scripts/doctor.mjs",
+    "doctor": "node scripts/doctor.mjs",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node --test src/lib/reportCardParser.test.js src/lib/matchSummary.test.js scripts/lib/gemini-models.test.mjs",
+    "check": "npm test && npm run build",
+    "db:status": "node scripts/db.mjs status",
+    "db:preview": "node scripts/db.mjs preview",
+    "db:backup": "node scripts/db.mjs backup",
+    "db:push": "node scripts/db.mjs push",
+    "fn:deploy": "npx supabase@latest functions deploy ai",
+    "fn:deploy:all": "npx supabase@latest functions deploy",
     "android:sync": "npm run build && cap sync android",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "catalogue:build": "node scripts/build-catalogue.mjs",
+    "db:full-setup": "node scripts/build-full-setup.mjs",
+    "db:course-seed": "node scripts/build-course-seed.mjs",
+    "ai:setup": "node scripts/setup-ai.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",
@@ -23,7 +37,8 @@
     "react-dom": "^18.3.1",
     "react-hot-toast": "^2.4.1",
     "react-router-dom": "^6.22.3",
-    "tesseract.js": "^7.0.0"
+    "tesseract.js": "^7.0.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.3",
@@ -35,5 +50,8 @@
     "tailwindcss": "^3.4.1",
     "vite": "^5.1.6",
     "vite-plugin-static-copy": "^3.1.4"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

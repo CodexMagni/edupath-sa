@@ -6,6 +6,13 @@ const PDF_TYPE = 'application/pdf'
 const ACCEPTED_TYPES = new Set([
   'image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf',
 ])
+const FILE_TYPES_BY_EXTENSION = new Map([
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['png', 'image/png'],
+  ['webp', 'image/webp'],
+  ['pdf', PDF_TYPE],
+])
 const MAX_MB = 5
 
 /**
@@ -22,9 +29,12 @@ export default function SubjectUploader({ onSubjectsExtracted }) {
   // ─── File handling ────────────────────────────────────────────────────────
 
   async function processFile(file) {
-    if (!file) return
+    if (!file || status === 'loading') return
 
-    if (!ACCEPTED_TYPES.has(file.type)) {
+    const fileType = ACCEPTED_TYPES.has(file.type)
+      ? file.type
+      : FILE_TYPES_BY_EXTENSION.get(file.name.split('.').pop()?.toLowerCase())
+    if (!fileType) {
       toast.error('Please upload a PDF, JPG, PNG or WEBP file')
       return
     }
@@ -34,7 +44,7 @@ export default function SubjectUploader({ onSubjectsExtracted }) {
     }
 
     setStatus('loading')
-    setFileType(file.type)
+    setFileType(fileType)
     setProgress('Preparing local text recognition…')
     try {
       const { extractReportSubjectsLocally } = await import('../lib/reportCardOcr')
@@ -66,6 +76,7 @@ export default function SubjectUploader({ onSubjectsExtracted }) {
   function handleDrop(e) {
     e.preventDefault()
     setDragging(false)
+    if (status === 'loading') return
     processFile(e.dataTransfer.files?.[0])
   }
 
@@ -102,6 +113,7 @@ export default function SubjectUploader({ onSubjectsExtracted }) {
         ref={inputRef}
         type="file"
         accept=".pdf,.jpg,.jpeg,.png,.webp"
+        disabled={status === 'loading'}
         className="sr-only"
         onChange={handleChange}
       />
