@@ -12,12 +12,25 @@ create extension if not exists "uuid-ossp";
 create table public.profiles (
   id            uuid references auth.users on delete cascade primary key,
   full_name     text,
+  phone         text,
+  school_name   text,
   grade         text,                    -- e.g. "Grade 12", "Matric pass"
+  current_grade text,
+  current_level text,
   province      text,
+  intended_study_year text,
+  preferred_provinces text[] not null default '{}',
+  preferred_institutions text,
+  preferred_qualifications text[] not null default '{}',
+  preferred_study_modes text[] not null default '{}',
   preferred_lang text default 'en',
   career_goals  text,
+  career_interests text,
+  study_fields text,
+  education_level text,
   study_budget  numeric(12,2),
-  role          text default 'student',  -- student | content_admin | support_adviser | system_admin
+  role          text not null default 'learner'
+                check (role in ('learner', 'admin', 'staff', 'content_admin', 'system_admin')),
   avatar_url    text,
   created_at    timestamptz default now(),
   updated_at    timestamptz default now()
@@ -32,12 +45,51 @@ create policy "Users can update their own profile"
 create policy "Users can insert their own profile"
   on public.profiles for insert with check (auth.uid() = id);
 
+create or replace function public.prevent_profile_role_escalation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  caller_is_admin boolean;
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid()
+      and role in ('admin', 'system_admin')
+  ) into caller_is_admin;
+
+  if tg_op = 'INSERT' then
+    if new.role is distinct from 'learner' and not caller_is_admin then
+      raise exception 'Only an administrator can assign profile roles'
+        using errcode = '42501';
+    end if;
+  elsif new.role is distinct from old.role and not caller_is_admin then
+    raise exception 'Only an administrator can change profile roles'
+      using errcode = '42501';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger protect_profile_role_escalation
+  before insert or update of role on public.profiles
+  for each row
+  execute function public.prevent_profile_role_escalation();
+
 -- Auto-create profile on signup
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   insert into public.profiles (id, full_name)
-  values (new.id, new.raw_user_meta_data->>'full_name');
+  values (new.id, new.raw_user_meta_data->>'full_name')
+  on conflict (id) do nothing;
   return new;
 end;
 $$;
@@ -50,7 +102,7 @@ create trigger on_auth_user_created
 -- SUBJECTS  (learner's school subjects & marks)
 -- ────────────────────────────────────────────────────────────
 create table public.student_subjects (
-  id         uuid default uuid_generate_v4() primary key,
+  id         uuid default gen_random_uuid() primary key,
   user_id    uuid references public.profiles(id) on delete cascade not null,
   subject    text not null,
   mark       integer check (mark between 0 and 100),
@@ -62,37 +114,14 @@ alter table public.student_subjects enable row level security;
 create policy "Students manage own subjects"
   on public.student_subjects for all using (auth.uid() = user_id);
 
--- ────────────────────────────────────────────────────────────
--- APPLICATIONS  (application tracker)
--- ────────────────────────────────────────────────────────────
-create type application_status as enum (
-  'not_started', 'in_progress', 'submitted', 'awaiting_response', 'accepted', 'unsuccessful'
-);
-
-create table public.applications (
-  id              uuid default uuid_generate_v4() primary key,
-  user_id         uuid references public.profiles(id) on delete cascade not null,
-  institution     text not null,
-  programme       text not null,
-  status          application_status default 'not_started',
-  deadline        date,
-  notes           text,
-  official_url    text,
-  documents_ready boolean default false,
-  created_at      timestamptz default now(),
-  updated_at      timestamptz default now()
-);
-
-alter table public.applications enable row level security;
-
-create policy "Students manage own applications"
-  on public.applications for all using (auth.uid() = user_id);
+-- APPLICATIONS: created by migrations/20261104131215_course_tracker.sql, because
+-- the tracker links each application to a catalogue course and institution.
 
 -- ────────────────────────────────────────────────────────────
 -- FUNDING OPPORTUNITIES  (content managed by admins)
 -- ────────────────────────────────────────────────────────────
 create table public.funding_opportunities (
-  id                uuid default uuid_generate_v4() primary key,
+  id                uuid default gen_random_uuid() primary key,
   name              text not null,
   funder            text,
   type              text,        -- bursary | scholarship | loan | nsfas | other
@@ -112,14 +141,14 @@ create policy "Anyone can view active funding"
   on public.funding_opportunities for select using (is_active = true);
 create policy "Admins can manage funding"
   on public.funding_opportunities for all using (
-    exists (select 1 from public.profiles where id = auth.uid() and role in ('content_admin','system_admin'))
+    exists (select 1 from public.profiles where id = auth.uid() and role in ('admin','system_admin'))
   );
 
 -- ────────────────────────────────────────────────────────────
 -- SAVED FUNDING  (student bookmarks)
 -- ────────────────────────────────────────────────────────────
 create table public.saved_funding (
-  id           uuid default uuid_generate_v4() primary key,
+  id           uuid default gen_random_uuid() primary key,
   user_id      uuid references public.profiles(id) on delete cascade not null,
   funding_id   uuid references public.funding_opportunities(id) on delete cascade not null,
   notes        text,
@@ -136,7 +165,7 @@ create policy "Students manage own saved funding"
 -- COST PLANS  (study budget calculator)
 -- ────────────────────────────────────────────────────────────
 create table public.cost_plans (
-  id                uuid default uuid_generate_v4() primary key,
+  id                uuid default gen_random_uuid() primary key,
   user_id           uuid references public.profiles(id) on delete cascade not null,
   label             text default 'My Budget',
   institution       text,
@@ -163,7 +192,7 @@ create policy "Students manage own cost plans"
 -- ACADEMIC GOALS & MILESTONES
 -- ────────────────────────────────────────────────────────────
 create table public.academic_goals (
-  id          uuid default uuid_generate_v4() primary key,
+  id          uuid default gen_random_uuid() primary key,
   user_id     uuid references public.profiles(id) on delete cascade not null,
   title       text not null,
   description text,
@@ -181,7 +210,7 @@ create policy "Students manage own goals"
 -- SUPPORT RESOURCES  (content managed by admins)
 -- ────────────────────────────────────────────────────────────
 create table public.support_resources (
-  id           uuid default uuid_generate_v4() primary key,
+  id           uuid default gen_random_uuid() primary key,
   category     text,   -- counselling | disability | financial_aid | crisis | general
   title        text not null,
   description  text,
@@ -203,13 +232,13 @@ create policy "Admins can manage resources"
   );
 
 -- ────────────────────────────────────────────────────────────
--- AI PATHWAY RECOMMENDATIONS  (cached Gemini results)
+-- AI PATHWAY RECOMMENDATIONS  (cached advisor results)
 -- ────────────────────────────────────────────────────────────
 create table public.pathway_recommendations (
-  id           uuid default uuid_generate_v4() primary key,
+  id           uuid default gen_random_uuid() primary key,
   user_id      uuid references public.profiles(id) on delete cascade not null,
   subjects_snapshot jsonb,     -- snapshot of marks used
-  recommendations   jsonb,     -- parsed Gemini response
+  recommendations   jsonb,     -- parsed AI advisor response
   raw_prompt        text,
   created_at   timestamptz default now()
 );
@@ -269,7 +298,7 @@ create policy "Students manage own pathway tasks"
 -- STUDENT EXPERIENCES  (community reviews)
 -- ────────────────────────────────────────────────────────────
 create table public.student_experiences (
-  id               uuid default uuid_generate_v4() primary key,
+  id               uuid default gen_random_uuid() primary key,
   user_id          uuid references public.profiles(id) on delete cascade not null,
   institution      text not null,
   course           text not null,

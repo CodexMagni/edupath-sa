@@ -11,3 +11,6 @@ android/**/build/
 android/.idea/
 *.jks
 *.keystore
+
+# Database backups contain private learner data: never commit
+backups/

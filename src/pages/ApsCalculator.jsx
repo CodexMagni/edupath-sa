@@ -3,6 +3,7 @@ import { Plus, Trash2, Info } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import SubjectUploader from '../components/SubjectUploader'
 import { markToAps } from '../lib/aps'
+import { useI18n } from '../context/I18nContext'
 
 /**
  * NSC APS Calculator
@@ -163,6 +164,7 @@ const JOBS_BY_CATEGORY = {
 const CATEGORIES = [...new Set(COURSES.map(c => c.category))]
 
 export default function ApsCalculator() {
+  const { tr } = useI18n()
   const [subjects,    setSubjects]    = useState([
     { subject: '', mark: '' },
     { subject: '', mark: '' },
@@ -239,8 +241,8 @@ export default function ApsCalculator() {
       {/* Page header */}
       <div className="border-b border-stone-300 pb-8">
         <p className="section-label mb-3">NSC</p>
-        <h1 className="page-title">APS Calculator</h1>
-        <p className="page-sub">Calculate your Admission Point Score and see which courses you qualify for.</p>
+        <h1 className="page-title">{tr('aps')}</h1>
+        <p className="page-sub">{tr('aps_sub')}</p>
       </div>
 
       {/* How APS works */}
@@ -513,7 +515,7 @@ export default function ApsCalculator() {
               <div className="border border-stone-300 bg-stone-100 px-6 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
                   <div className="font-semibold text-sm">Get full AI-powered pathway recommendations</div>
-                  <p className="text-xs text-stone-500 mt-0.5">Enter interests and goals for a personalised Gemini analysis.</p>
+                  <p className="text-xs text-stone-500 mt-0.5">Enter interests and goals for a personalised AI analysis.</p>
                 </div>
                 <Link to="/pathway" className="btn-primary text-xs py-2.5 px-6 flex-shrink-0">
                   Open AI Advisor →

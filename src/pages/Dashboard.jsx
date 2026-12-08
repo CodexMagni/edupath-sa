@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'react'
+import { getStatusLabel } from '../lib/applicationApi'
 import { Link } from 'react-router-dom'
 import { Sparkles, FileText, Wallet2, Calculator, ArrowRight, Clock } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { useI18n } from '../context/I18nContext'
 import { supabase } from '../lib/supabase'
 
 const STATUS_BADGE = {
-  not_started:       'badge-muted',
-  in_progress:       'badge-info',
-  submitted:         'badge-info',
-  awaiting_response: 'badge-warning',
-  accepted:          'badge-success',
-  unsuccessful:      'badge-danger',
-}
-const STATUS_LABEL = {
-  not_started: 'Not started', in_progress: 'In progress', submitted: 'Submitted',
-  awaiting_response: 'Awaiting', accepted: 'Accepted', unsuccessful: 'Unsuccessful',
+  interested:                      'badge-muted',
+  preparing_documents:             'badge-info',
+  ready_to_apply:                  'badge-info',
+  application_submitted:           'badge-info',
+  under_review:                    'badge-warning',
+  additional_information_required: 'badge-warning',
+  provisionally_accepted:          'badge-success',
+  accepted:                        'badge-success',
+  rejected:                        'badge-danger',
+  withdrawn:                       'badge-muted',
 }
 
 const QUICK = [
@@ -26,15 +28,27 @@ const QUICK = [
 
 export default function Dashboard() {
   const { profile, user } = useAuth()
+  const { tr } = useI18n()
   const [apps,    setApps]    = useState([])
   const [funding, setFunding] = useState([])
   const [goals,   setGoals]   = useState([])
 
   useEffect(() => {
     if (!user) return
+    const now = new Date()
+    const today = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+    ].join('-')
+
     Promise.all([
-      supabase.from('applications').select('*').eq('user_id', user.id).order('deadline', { ascending: true }).limit(4),
-      supabase.from('funding_opportunities').select('*').eq('is_active', true).order('closing_date', { ascending: true }).limit(4),
+      supabase.from('applications')
+        .select('id, status, application_deadline, courses:course_id(course_name), institutions:institution_id(institution_name)')
+        .eq('user_id', user.id)
+        .order('application_deadline', { ascending: true, nullsFirst: false }).limit(4),
+      supabase.from('funding_opportunities').select('*').eq('is_active', true)
+        .gte('closing_date', today).order('closing_date', { ascending: true }).limit(4),
       supabase.from('academic_goals').select('*').eq('user_id', user.id).eq('completed', false).limit(4),
     ]).then(([a, f, g]) => {
       setApps(a.data || [])
@@ -50,9 +64,9 @@ export default function Dashboard() {
 
       {/* Page header */}
       <div className="border-b border-stone-300 pb-8">
-        <p className="section-label mb-3">Dashboard</p>
-        <h1 className="page-title">Welcome back, {firstName}.</h1>
-        <p className="page-sub">Your education journey at a glance.</p>
+        <p className="section-label mb-3">{tr('dashboard')}</p>
+        <h1 className="page-title">{tr('welcome_back')}, {firstName}.</h1>
+        <p className="page-sub">{tr('journey_glance')}</p>
       </div>
 
       {/* Quick access — horizontal strip */}
@@ -71,14 +85,14 @@ export default function Dashboard() {
         {/* Applications */}
         <div className="lg:col-span-2">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-sm uppercase tracking-widest">Applications</h2>
+            <h2 className="font-semibold text-sm uppercase tracking-widest">{tr('applications')}</h2>
             <Link to="/applications" className="text-2xs text-stone-500 uppercase tracking-widest hover:text-ink transition-colors flex items-center gap-1">
-              View all <ArrowRight size={11} />
+              {tr('view_all')} <ArrowRight size={11} />
             </Link>
           </div>
           {apps.length === 0 ? (
             <div className="card text-center py-12">
-              <p className="text-xs text-stone-500 mb-3">No applications yet.</p>
+              <p className="text-xs text-stone-500 mb-3">{tr('no_applications')}</p>
               <Link to="/applications" className="text-xs underline underline-offset-2 font-medium hover:no-underline">
                 Add your first application
               </Link>
@@ -88,17 +102,17 @@ export default function Dashboard() {
               {apps.map(app => (
                 <div key={app.id} className="flex items-center justify-between px-5 py-3.5 bg-stone-100 hover:bg-stone-200 transition-colors">
                   <div>
-                    <div className="text-sm font-medium leading-tight">{app.programme}</div>
-                    <div className="text-xs text-stone-500 mt-0.5">{app.institution}</div>
+                    <div className="text-sm font-medium leading-tight">{app.courses?.course_name || 'Course'}</div>
+                    <div className="text-xs text-stone-500 mt-0.5">{app.institutions?.institution_name}</div>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
-                    {app.deadline && (
+                    {app.application_deadline && (
                       <div className="hidden sm:flex items-center gap-1 text-2xs text-stone-400">
                         <Clock size={10} />
-                        {new Date(app.deadline).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}
+                        {new Date(app.application_deadline).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}
                       </div>
                     )}
-                    <span className={`badge ${STATUS_BADGE[app.status]}`}>{STATUS_LABEL[app.status]}</span>
+                    <span className={`badge ${STATUS_BADGE[app.status] || 'badge-muted'}`}>{getStatusLabel(app.status)}</span>
                   </div>
                 </div>
               ))}
@@ -109,15 +123,15 @@ export default function Dashboard() {
         {/* Goals */}
         <div>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-semibold text-sm uppercase tracking-widest">Active Goals</h2>
+            <h2 className="font-semibold text-sm uppercase tracking-widest">{tr('active_goals')}</h2>
             <Link to="/academic" className="text-2xs text-stone-500 uppercase tracking-widest hover:text-ink transition-colors flex items-center gap-1">
-              Manage <ArrowRight size={11} />
+              {tr('manage')} <ArrowRight size={11} />
             </Link>
           </div>
           {goals.length === 0 ? (
             <div className="card text-center py-10">
-              <p className="text-xs text-stone-500 mb-3">No active goals.</p>
-              <Link to="/academic" className="text-xs underline underline-offset-2 font-medium hover:no-underline">Set a goal</Link>
+              <p className="text-xs text-stone-500 mb-3">{tr('no_active_goals')}</p>
+              <Link to="/academic" className="text-xs underline underline-offset-2 font-medium hover:no-underline">{tr('set_goal')}</Link>
             </div>
           ) : (
             <div className="border border-stone-300 divide-y divide-stone-300">
@@ -142,7 +156,7 @@ export default function Dashboard() {
       {/* Funding deadlines */}
       <div>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-semibold text-sm uppercase tracking-widest">Upcoming Funding Deadlines</h2>
+          <h2 className="font-semibold text-sm uppercase tracking-widest">{tr('upcoming_funding')}</h2>
           <Link to="/funding" className="text-2xs text-stone-500 uppercase tracking-widest hover:text-ink transition-colors flex items-center gap-1">
             View all <ArrowRight size={11} />
           </Link>
@@ -162,7 +176,7 @@ export default function Dashboard() {
           ))}
           {funding.length === 0 && (
             <div className="bg-stone-100 col-span-4 text-center py-10">
-              <p className="text-xs text-stone-500">No funding data yet.</p>
+              <p className="text-xs text-stone-500">No upcoming deadlines are listed. Check funder websites for current dates.</p>
             </div>
           )}
         </div>

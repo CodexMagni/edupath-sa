@@ -5,6 +5,9 @@ import { parseReportCardText } from './reportCardParser'
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
+let workerPromise
+let reportProgress = () => {}
+
 function pdfTextLines(items) {
   const rows = []
   for (const item of items) {
@@ -39,6 +42,30 @@ async function recognizeImage(worker, image) {
   return data.text
 }
 
+async function prepareImage(file) {
+  if (file.size < 1.5 * 1024 * 1024 || typeof createImageBitmap !== 'function') {
+    return file
+  }
+
+  const bitmap = await createImageBitmap(file)
+  try {
+    const maxDimension = 2400
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height))
+    if (scale === 1) return file
+
+    const canvas = globalThis.document.createElement('canvas')
+    canvas.width = Math.round(bitmap.width * scale)
+    canvas.height = Math.round(bitmap.height * scale)
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('Could not prepare the image for local recognition.')
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    return canvas
+  } finally {
+    bitmap.close()
+  }
+}
+
 async function recognizePdf(worker, document, onProgress) {
   const pageTexts = []
   const pageCount = Math.min(document.numPages, 5)
@@ -51,10 +78,13 @@ async function recognizePdf(worker, document, onProgress) {
     canvas.height = Math.ceil(viewport.height)
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Could not prepare a PDF page for local recognition.')
-    await page.render({ canvasContext: context, viewport }).promise
-    pageTexts.push(await recognizeImage(worker, canvas))
-    canvas.width = 0
-    canvas.height = 0
+    try {
+      await page.render({ canvasContext: context, viewport }).promise
+      pageTexts.push(await recognizeImage(worker, canvas))
+    } finally {
+      canvas.width = 0
+      canvas.height = 0
+    }
   }
   return pageTexts.join('\n')
 }
@@ -63,39 +93,55 @@ function localAsset(path) {
   return new URL(`${import.meta.env.BASE_URL}ocr/${path}`, window.location.href).href
 }
 
+function getWorker(onProgress) {
+  reportProgress = onProgress
+  if (!workerPromise) {
+    workerPromise = createWorker('eng', undefined, {
+      workerPath: localAsset('worker.min.js'),
+      corePath: localAsset('tesseract-core-lstm.wasm.js'),
+      langPath: localAsset(''),
+      gzip: true,
+      workerBlobURL: false,
+      logger: message => {
+        if (message.status === 'recognizing text') {
+          reportProgress(`Recognising text: ${Math.round((message.progress || 0) * 100)}%`)
+        } else {
+          reportProgress(`Preparing OCR: ${message.status}…`)
+        }
+      },
+    }).catch(error => {
+      workerPromise = null
+      throw error
+    })
+  }
+  return workerPromise
+}
+
 export async function extractReportSubjectsLocally(file, onProgress = () => {}) {
   let pdfDocument = null
   let initialText = ''
 
-  if (file.type === 'application/pdf') {
+  const isPdf = file.type === 'application/pdf' || file.name?.toLowerCase().endsWith('.pdf')
+  if (isPdf) {
     onProgress('Checking for selectable text in the PDF…')
     const extracted = await extractPdfText(file)
     pdfDocument = extracted.document
     initialText = extracted.text
     const pdfSubjects = parseReportCardText(initialText)
-    if (pdfSubjects.length >= 2) return pdfSubjects
+    if (pdfSubjects.length >= 2) {
+      await pdfDocument.destroy()
+      return pdfSubjects
+    }
   }
 
   onProgress('Loading offline English recognition data…')
-  const worker = await createWorker('eng', undefined, {
-    workerPath: localAsset('worker.min.js'),
-    corePath: localAsset('tesseract-core-lstm.wasm.js'),
-    langPath: localAsset(''),
-    gzip: true,
-    workerBlobURL: false,
-    logger: message => {
-      if (message.status === 'recognizing text') {
-        onProgress(`Recognising text: ${Math.round((message.progress || 0) * 100)}%`)
-      }
-    },
-  })
-
   try {
-    const scannedText = file.type === 'application/pdf'
+    const worker = await getWorker(onProgress)
+    const scannedText = isPdf
       ? await recognizePdf(worker, pdfDocument, onProgress)
-      : await recognizeImage(worker, file)
+      : await recognizeImage(worker, await prepareImage(file))
     return parseReportCardText([initialText, scannedText].filter(Boolean).join('\n'))
   } finally {
-    await worker.terminate()
+    if (pdfDocument) await pdfDocument.destroy()
   }
 }

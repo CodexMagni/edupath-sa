@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react'
 import { Sparkles, Plus, Trash2, Send, ChevronDown, ChevronUp, AlertCircle, CheckCircle, Bookmark, GitCompareArrows, ExternalLink, ListChecks } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../lib/api'
-import { getPathwayRecommendations, askFollowUpQuestion } from '../lib/gemini'
+import { Link } from 'react-router-dom'
+import { getPathwayRecommendations, researchPathway, askFollowUpQuestion } from '../lib/ai'
 import { calculateApsVariants } from '../lib/aps'
 import SubjectUploader from '../components/SubjectUploader'
 import toast from 'react-hot-toast'
 import Spinner from '../components/Spinner'
+import { useI18n } from '../context/I18nContext'
 
 const SA_SUBJECTS = [
   'Mathematics','Mathematical Literacy','Physical Sciences','Life Sciences',
@@ -47,13 +49,98 @@ function pathwayKey(pathway) {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 180)
 }
 
+const COURSE_STATUS = {
+  qualifies:    { label: 'You qualify',      badge: 'badge-success' },
+  close:        { label: 'Close',            badge: 'badge-warning' },
+  not_eligible: { label: 'Not yet',          badge: 'badge-danger' },
+}
+const FOCUS_HEADING = {
+  qualifies:        'You qualify for your first choice',
+  close:            'You are close to your first choice',
+  not_yet:          'Not yet: your first choice',
+  not_in_catalogue: 'Your first choice',
+}
+
+// The career the learner typed, checked first: their first-choice courses with
+// what is missing, then the next-best courses to fall back on.
+function InterestFocusCard({ focus }) {
+  const status = FOCUS_HEADING[focus.status] ? focus.status : 'not_in_catalogue'
+  return (
+    <div className="border border-stone-300 bg-stone-100 p-6 space-y-5">
+      <div>
+        <div className="section-label mb-1">{FOCUS_HEADING[status]}: {focus.label}</div>
+        <p className="text-sm text-stone-700">{focus.message}</p>
+      </div>
+
+      {focus.target_courses?.length > 0 && (
+        <ul className="divide-y divide-stone-200 border border-stone-200 bg-stone-50">
+          {focus.target_courses.map(course => {
+            const s = COURSE_STATUS[course.status] || COURSE_STATUS.not_eligible
+            return (
+              <li key={course.id} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="text-sm">
+                    <Link to={`/courses/${course.id}`} className="font-semibold underline underline-offset-2">
+                      {course.name}
+                    </Link>
+                    <div className="text-xs text-stone-500">{course.institution}</div>
+                  </div>
+                  <span className={`badge ${s.badge} flex-shrink-0`}>{s.label}</span>
+                </div>
+                {course.status !== 'qualifies' && course.gaps?.length > 0 && (
+                  <ul className="mt-2 list-disc pl-5 text-xs text-stone-600">
+                    {course.gaps.map((gap, index) => <li key={index}>{gap}</li>)}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {status !== 'qualifies' && (
+        <div>
+          <div className="section-label mb-2">
+            {focus.second_best?.some(item => item.related) ? 'Next-best options in related fields' : 'Next-best options'}
+          </div>
+          {focus.second_best?.length > 0 ? (
+            <ul className="divide-y divide-stone-200 border border-stone-200 bg-stone-50">
+              {focus.second_best.map(course => {
+                const s = COURSE_STATUS[course.status] || COURSE_STATUS.close
+                return (
+                  <li key={course.id} className="px-4 py-3 flex items-start justify-between gap-3">
+                    <div className="text-sm">
+                      <Link to={`/courses/${course.id}`} className="font-semibold underline underline-offset-2">
+                        {course.name}
+                      </Link>
+                      <div className="text-xs text-stone-500">{course.institution} · {course.field}</div>
+                    </div>
+                    <span className={`badge ${s.badge} flex-shrink-0`}>{s.label}</span>
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p className="text-sm text-stone-600">
+              No published course matches your marks yet. See the alternative routes below.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function PathwayAdvisor() {
-  const { user, profile } = useAuth()
+  const { user, profile, hasRole } = useAuth()
+  const isAdmin = hasRole(['admin', 'system_admin'])
+  const { tr } = useI18n()
   const [subjects,    setSubjects]    = useState([{ subject: '', mark: '' }])
   const [interests,   setInterests]   = useState('')
   const [careerGoals, setCareerGoals] = useState('')
   const [loading,     setLoading]     = useState(false)
   const [result,      setResult]      = useState(null)
+  const [analysisError, setAnalysisError] = useState('')
   const [expanded,    setExpanded]    = useState({})
   const [followUp,    setFollowUp]    = useState('')
   const [fuLoading,   setFuLoading]   = useState(false)
@@ -62,6 +149,8 @@ export default function PathwayAdvisor() {
   const [studyStartYear, setStudyStartYear] = useState(String(CURRENT_YEAR + 1))
   const [savedPathways, setSavedPathways] = useState([])
   const [compareKeys, setCompareKeys] = useState([])
+  const [research, setResearch] = useState(null)
+  const [researchLoading, setResearchLoading] = useState(false)
 
   // Load saved subjects from DB on mount
   useEffect(() => {
@@ -126,7 +215,7 @@ export default function PathwayAdvisor() {
     await api.put('/api/subjects', { subjects: rows })
   }
 
-  // ─── Run Gemini analysis ─────────────────────────────────────────────────
+  // ─── Run AI analysis ─────────────────────────────────────────────────────
 
   async function handleAnalyse() {
     const valid = subjects.filter(s => s.subject && s.mark !== '')
@@ -143,23 +232,20 @@ export default function PathwayAdvisor() {
 
     setLoading(true)
     setResult(null)
+    setAnalysisError('')
     setFuAnswer('')
 
     try {
+      // match_courses() reads the saved marks, so save them first.
       await saveSubjects(valid)
-      const rec = await getPathwayRecommendations({
-        subjects: valid,
-        interests,
-        careerGoals,
-        grade: profile?.grade,
-        province,
-        studyStartYear: Number(studyStartYear),
-      })
+      const rec = await getPathwayRecommendations({ interests, careerGoals })
       setResult(rec)
       await api.post('/api/pathways', { subjects_snapshot: valid, recommendations: rec })
       toast.success('Pathway analysis complete!')
     } catch (err) {
-      toast.error(err.message || 'Could not get recommendations. Check your Gemini API key.')
+      const message = err.message || 'Could not get recommendations. Please try again.'
+      setAnalysisError(message)
+      toast.error(message)
     } finally {
       setLoading(false)
     }
@@ -237,6 +323,28 @@ export default function PathwayAdvisor() {
     return pathway ? { key, pathway } : null
   }).filter(Boolean)
 
+  // ─── Admin: grounded research (Google Search) ───────────────────────────
+
+  async function handleResearch() {
+    const valid = subjects.filter(s => s.subject && s.mark !== '')
+    if (valid.length < 2) { toast.error('Please add at least 2 subjects with marks'); return }
+    setResearchLoading(true)
+    try {
+      setResearch(await researchPathway({
+        subjects: valid.map(s => ({ subject: s.subject, mark: Number(s.mark) })),
+        interests,
+        careerGoals,
+        grade: profile?.grade,
+        province,
+        studyStartYear: Number(studyStartYear),
+      }))
+    } catch (err) {
+      toast.error(err.message || 'Research could not be completed.')
+    } finally {
+      setResearchLoading(false)
+    }
+  }
+
   // ─── Follow-up question ──────────────────────────────────────────────────
 
   async function handleFollowUp(e) {
@@ -259,9 +367,9 @@ export default function PathwayAdvisor() {
     <div className="space-y-8">
       {/* Page header */}
       <div className="border-b border-stone-300 pb-8">
-        <p className="section-label mb-3">AI Advisor</p>
-        <h1 className="page-title">Pathway Advisor</h1>
-        <p className="page-sub">Powered by Google Gemini · Upload your results or enter marks to get personalised study recommendations.</p>
+        <p className="section-label mb-3">{tr('ai_advisor')}</p>
+        <h1 className="page-title">{tr('pathway')}</h1>
+        <p className="page-sub">{tr('pathway_subtitle')}</p>
       </div>
 
       <div className="grid lg:grid-cols-3 gap-8">
@@ -281,7 +389,7 @@ export default function PathwayAdvisor() {
 
           {/* Manual subject entry */}
           <div>
-            <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">Subjects &amp; Marks</h2>
+            <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">{tr('subjects_marks')}</h2>
             <div className="border border-stone-300 divide-y divide-stone-300">
               {subjects.map((s, i) => (
                 <div key={i} className="flex gap-2 px-3 py-2.5 bg-stone-100 items-center">
@@ -315,7 +423,7 @@ export default function PathwayAdvisor() {
               onClick={addSubject}
               className="btn-secondary text-xs py-2 mt-px w-full flex items-center justify-center gap-2"
             >
-              <Plus size={13} /> Add subject
+              <Plus size={13} /> {tr('add_subject')}
             </button>
           </div>
 
@@ -332,7 +440,7 @@ export default function PathwayAdvisor() {
               />
             </div>
             <div>
-              <label className="label">Career goals (optional)</label>
+              <label className="label">{tr('career_goals')}</label>
               <textarea
                 className="input resize-none"
                 rows={2}
@@ -405,7 +513,7 @@ export default function PathwayAdvisor() {
               className="btn-primary w-full flex items-center justify-center gap-2 py-3"
             >
               {loading
-                ? <><Spinner size="sm" /> Analysing with Gemini…</>
+                ? <><Spinner size="sm" /> Matching your courses…</>
                 : <><Sparkles size={15} /> Analyse My Pathways</>}
             </button>
           </div>
@@ -462,7 +570,22 @@ export default function PathwayAdvisor() {
           )}
 
           {/* Empty state */}
-          {!result && !loading && (
+          {analysisError && !loading && (
+            <div role="alert" className="card border-red-300 bg-red-50 p-5 text-red-900">
+              <div className="flex items-start gap-3">
+                <AlertCircle size={18} className="mt-0.5 flex-shrink-0" />
+                <div>
+                  <h2 className="font-semibold text-sm">Analysis could not be completed</h2>
+                  <p className="mt-2 text-sm leading-relaxed">{analysisError}</p>
+                  <p className="mt-2 text-xs">
+                    Check your subjects and marks, then try again.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!result && !loading && !analysisError && (
             <div className="card text-center py-16">
               <Sparkles size={32} className="mx-auto mb-4 opacity-20" />
               <p className="text-xs text-stone-500">
@@ -477,7 +600,7 @@ export default function PathwayAdvisor() {
             <div className="card flex flex-col items-center justify-center py-16 gap-4">
               <Spinner size="lg" />
               <p className="text-xs text-stone-500 uppercase tracking-widest">
-                Google Gemini is analysing your profile…
+                Matching your marks to published courses…
               </p>
             </div>
           )}
@@ -489,19 +612,31 @@ export default function PathwayAdvisor() {
               <div className="border border-stone-300 bg-stone-100 p-6">
                 <div className="flex items-center gap-2 mb-4">
                   <Sparkles size={14} className="opacity-60" />
-                  <span className="section-label">EduPath AI Advisor · Powered by Google Gemini</span>
+                  <span className="section-label">
+                    {result.summary_source === 'ai'
+                      ? `Overview by EduPath AI${result.provider === 'claude' ? ' (Claude)' : result.provider === 'gemini' ? ' (Google Gemini)' : ''}`
+                      : 'Overview from your course matches'}
+                  </span>
                 </div>
                 <p className="text-sm leading-relaxed">{result.summary}</p>
                 <div className="mt-3 text-xs text-stone-500">
-                  Guidance tailored for {province || 'all provinces'} · Intended start: {studyStartYear}. APS variants are calculated from your marks above; institution rules vary.
+                  Built from EduPath’s verified course catalogue and your saved marks{result.aps != null ? ` (APS ${result.aps})` : ''}. Your career interest is matched first; province preferences come from your profile. Intended start: {studyStartYear}.
                 </div>
               </div>
+
+              {result.interest_focus && <InterestFocusCard focus={result.interest_focus} />}
 
               {/* Top pathways */}
               <div>
                 <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">
                   Recommended Study Pathways
                 </h2>
+                {!result.top_pathways?.length && (
+                  <p className="card text-sm text-stone-600">
+                    No published course matches your marks yet. See the alternative routes below, or browse the{' '}
+                    <Link to="/courses" className="underline">course catalogue</Link>.
+                  </p>
+                )}
                 <div className="border border-stone-300 divide-y divide-stone-300">
                   {result.top_pathways?.map((p, i) => {
                     const key = pathwayKey(p)
@@ -591,10 +726,31 @@ export default function PathwayAdvisor() {
                           )}
                           {p.typical_aps_min != null && (
                             <p className="text-xs text-stone-600">
-                              Search-reported typical APS minimum: <strong>{p.typical_aps_min}</strong>. This may be outdated or programme-specific; verify on the official admissions page.
+                              Lowest listed minimum APS: <strong>{p.typical_aps_min}</strong>. Institutions calculate APS differently; verify on the official course page.
                             </p>
                           )}
-                          {p.programmes?.length > 0 && (
+                          {p.courses?.length > 0 && (
+                            <div>
+                              <div className="section-label mb-2">Matched courses</div>
+                              <ul className="space-y-1">
+                                {p.courses.map(course => (
+                                  <li key={course.id} className="text-sm">
+                                    <Link to={`/courses/${course.id}`} className="underline underline-offset-2">
+                                      {course.name}
+                                    </Link>
+                                    <span className="text-stone-500"> · {course.institution} · {course.status === 'qualifies' ? 'Qualifies' : 'Close'}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {p.career_outcomes?.length > 0 && (
+                            <div>
+                              <div className="section-label mb-1">Possible careers</div>
+                              <p className="text-sm text-stone-700">{p.career_outcomes.join(', ')}</p>
+                            </div>
+                          )}
+                          {!p.courses?.length && p.programmes?.length > 0 && (
                             <div>
                               <div className="section-label mb-2">Programmes</div>
                               <div className="flex flex-wrap gap-2">
@@ -621,23 +777,59 @@ export default function PathwayAdvisor() {
                 </div>
               </div>
 
-              {result.sources?.length > 0 && (
-                <div className="mt-5 border border-stone-300 bg-stone-50 p-4">
-                  <div className="section-label mb-2">Admission research sources</div>
-                  <ul className="space-y-1">
-                    {result.sources.map(source => (
-                      <li key={source.url}>
-                        <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-xs underline underline-offset-2 inline-flex items-center gap-1">
-                          {source.title} <ExternalLink size={11} />
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="text-2xs text-stone-500 mt-2">
-                    {result.research_checked_at && `Search checked ${new Date(result.research_checked_at).toLocaleDateString()}. `}
-                    Sources can change. Confirm requirements and dates on the institution’s official programme page.
-                  </p>
-                </div>
+              {isAdmin && (
+                <section className="border border-stone-300 bg-stone-50 p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="section-label">Admin · Grounded research</div>
+                      <p className="text-xs text-stone-500 mt-1">
+                        Uses Google Search and the research model. Learners never trigger this.
+                      </p>
+                    </div>
+                    <button onClick={handleResearch} disabled={researchLoading} className="btn-secondary text-xs py-2 px-3 flex items-center gap-2">
+                      {researchLoading ? <Spinner size="sm" /> : <Sparkles size={13} />} Research with Google Search
+                    </button>
+                  </div>
+                  {research && (
+                    <div className="space-y-3">
+                      {research.summary && <p className="text-sm text-stone-700">{research.summary}</p>}
+                      {research.top_pathways.length > 0 && (
+                        <ul className="list-disc pl-5 text-sm text-stone-700">
+                          {research.top_pathways.map((item, index) => (
+                            <li key={index}><strong>{item.field}</strong>{item.key_requirements ? ` – ${item.key_requirements}` : ''}</li>
+                          ))}
+                        </ul>
+                      )}
+                      {research.sources.length > 0 ? (
+                        <ul className="space-y-1">
+                          {research.sources.map(source => (
+                            <li key={source.url}>
+                              <a href={source.url} target="_blank" rel="noopener noreferrer" className="text-xs underline underline-offset-2 inline-flex items-center gap-1">
+                                {source.title} <ExternalLink size={11} />
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-amber-900">No web sources were returned; treat this as unverified.</p>
+                      )}
+                      <p className="text-2xs text-stone-500">
+                        {research.research_checked_at && `Searched ${new Date(research.research_checked_at).toLocaleDateString()}. `}
+                        Use this to update the catalogue; confirm on official pages first.
+                      </p>
+                      {research.search_suggestions_html && (
+                        // Required by Google's terms for Search-grounded answers. Rendered in a sandboxed
+                        // iframe so Google-provided HTML never runs in the app's own origin.
+                        <iframe
+                          title="Google Search suggestions"
+                          sandbox="allow-popups allow-popups-to-escape-sandbox"
+                          srcDoc={`<base target="_blank">${research.search_suggestions_html}`}
+                          className="h-16 w-full border-0"
+                        />
+                      )}
+                    </div>
+                  )}
+                </section>
               )}
 
               {/* Alternative pathways */}

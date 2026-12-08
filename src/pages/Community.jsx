@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import toast from 'react-hot-toast'
 import Spinner from '../components/Spinner'
+import { useI18n } from '../context/I18nContext'
 
 const BLANK = { institution: '', course: '', year_attended: '', rating: 5, experience_text: '' }
 
@@ -58,6 +59,7 @@ function Stars({ value, onChange }) {
 
 export default function Community() {
   const { user, profile } = useAuth()
+  const { tr } = useI18n()
   const [experiences, setExperiences] = useState([])
   const [loading,     setLoading]     = useState(true)
   const [showForm,    setShowForm]    = useState(false)
@@ -119,15 +121,15 @@ export default function Community() {
     <div className="space-y-8">
       <div className="border-b border-stone-300 pb-8 flex items-end justify-between flex-wrap gap-4">
         <div>
-          <p className="section-label mb-3">Community</p>
-          <h1 className="page-title">Student Experiences</h1>
-          <p className="page-sub">Real stories from South African students — share yours and help others choose wisely.</p>
+          <p className="section-label mb-3">{tr('community')}</p>
+          <h1 className="page-title">{tr('community_title')}</h1>
+          <p className="page-sub">{tr('community_sub')}</p>
         </div>
         <button
           onClick={() => setShowForm(true)}
           className="btn-primary flex items-center gap-2 py-2.5 px-5 text-xs"
         >
-          <Plus size={14} /> Share My Experience
+          <Plus size={14} /> {tr('share_experience')}
         </button>
       </div>
 
@@ -135,15 +137,15 @@ export default function Community() {
       <div className="grid grid-cols-3 gap-px bg-stone-300">
         <div className="bg-stone-100 p-6 text-center">
           <div className="font-serif text-4xl text-stone-800 leading-none mb-2">{experiences.length}</div>
-          <div className="section-label">Reviews</div>
+          <div className="section-label">{tr('reviews')}</div>
         </div>
         <div className="bg-stone-100 p-6 text-center">
           <div className="font-serif text-4xl text-stone-800 leading-none mb-2">{allInstitutions.length}</div>
-          <div className="section-label">Institutions</div>
+          <div className="section-label">{tr('institutions')}</div>
         </div>
         <div className="bg-stone-100 p-6 text-center">
           <div className="font-serif text-4xl text-stone-800 leading-none mb-2">{avgRating}</div>
-          <div className="section-label">Avg rating</div>
+          <div className="section-label">{tr('average_rating')}</div>
         </div>
       </div>
 
@@ -153,7 +155,7 @@ export default function Community() {
           <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" />
           <input
             className="input pl-8"
-            placeholder="Search by institution, course or keyword…"
+            placeholder={tr('search_community')}
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -163,7 +165,7 @@ export default function Community() {
           value={filterInst}
           onChange={e => setFilterInst(e.target.value)}
         >
-          <option value="">All institutions</option>
+          <option value="">{tr('all_institutions')}</option>
           {allInstitutions.map(i => <option key={i}>{i}</option>)}
         </select>
       </div>
@@ -173,30 +175,30 @@ export default function Community() {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
           <div className="w-full max-w-lg border border-stone-300 p-7 space-y-4 overflow-y-auto max-h-[90vh]" style={{ background: 'var(--pageBG)' }}>
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-sm uppercase tracking-widest">Share Your Experience</h2>
+              <h2 className="font-semibold text-sm uppercase tracking-widest">{tr('share_experience')}</h2>
               <button onClick={() => setShowForm(false)} className="text-stone-400 hover:text-ink transition-colors"><X size={16} /></button>
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="label">Institution *</label>
+                <label className="label">{tr('institution')} *</label>
                 <select className="input" value={form.institution} onChange={set('institution')}>
-                  <option value="">Select institution…</option>
+                  <option value="">{tr('select_institution')}</option>
                   {INSTITUTIONS.map(i => <option key={i}>{i}</option>)}
                 </select>
               </div>
               <div>
-                <label className="label">Course / Programme *</label>
+                <label className="label">{tr('course_programme')} *</label>
                 <input className="input" placeholder="e.g. BSc Computer Science" value={form.course} onChange={set('course')} />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="label">Year attended</label>
+                  <label className="label">{tr('year_attended')}</label>
                   <input type="number" className="input" placeholder="e.g. 2023" min="2000" max="2030"
                     value={form.year_attended} onChange={set('year_attended')} />
                 </div>
                 <div>
-                  <label className="label">Rating</label>
+                  <label className="label">{tr('rating')}</label>
                   <div className="flex items-center gap-3 mt-2">
                     <Stars value={form.rating} onChange={v => setForm(f => ({ ...f, rating: v }))} />
                     <span className="text-xs text-stone-500">{form.rating}/5</span>
@@ -204,7 +206,7 @@ export default function Community() {
                 </div>
               </div>
               <div>
-                <label className="label">Your experience *</label>
+                <label className="label">{tr('your_experience')} *</label>
                 <textarea
                   className="input resize-none"
                   rows={5}
@@ -218,9 +220,9 @@ export default function Community() {
               </p>
               <div className="flex gap-3 pt-1">
                 <button type="submit" disabled={saving} className="btn-primary flex items-center gap-2 py-2.5 px-5">
-                  {saving ? <><Spinner size="sm" /> Posting…</> : <><Check size={14} /> Post Experience</>}
+                  {saving ? <><Spinner size="sm" /> {tr('posting')}…</> : <><Check size={14} /> {tr('post_experience')}</>}
                 </button>
-                <button type="button" onClick={() => setShowForm(false)} className="btn-secondary py-2.5 px-5">Cancel</button>
+                <button type="button" onClick={() => setShowForm(false)} className="btn-secondary py-2.5 px-5">{tr('cancel')}</button>
               </div>
             </form>
           </div>
@@ -235,8 +237,8 @@ export default function Community() {
           <MessageSquare size={24} className="mx-auto mb-3 opacity-30" />
           <p className="text-sm text-stone-500">
             {experiences.length === 0
-              ? 'No experiences shared yet — be the first!'
-              : 'No results match your search.'}
+              ? tr('no_experiences')
+              : tr('no_matching_results')}
           </p>
         </div>
       ) : (

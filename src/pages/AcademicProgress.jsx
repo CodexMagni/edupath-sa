@@ -1,205 +1,500 @@
 import { useState, useEffect } from 'react'
-import { BookOpen, Plus, Trash2, Check, Edit3, X, ExternalLink } from 'lucide-react'
+import { CheckCircle, Plus, Trash2, Filter, Target, Clock, AlertCircle, RefreshCw } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
-import { supabase } from '../lib/supabase'
+import { getAcademicGoals, createAcademicGoal, updateAcademicGoal, deleteAcademicGoal, toggleGoalCompletion } from '../lib/academicGoalsApi'
+import { getPathwayTasks, createPathwayTask, updatePathwayTask, deletePathwayTask, toggleTaskStatus, getTaskStats } from '../lib/pathwayTasksApi'
 import toast from 'react-hot-toast'
-
-const LEARNING_RESOURCES = [
-  { title: 'Khan Academy',     desc: 'Free lessons for Maths, Science, Economics and more',       url: 'https://www.khanacademy.org',     badge: 'Maths & Science' },
-  { title: 'Siyavula',         desc: 'Free South African textbooks and practice for Grades 10–12', url: 'https://www.siyavula.com',         badge: 'SA Curriculum' },
-  { title: 'Everything Maths', desc: 'Free NSC Maths study guide and exercises',                  url: 'https://www.everythingmaths.co.za',badge: 'Mathematics' },
-  { title: 'OpenStax',         desc: 'Free peer-reviewed university textbooks',                   url: 'https://openstax.org',             badge: 'University' },
-  { title: 'Coursera',         desc: 'Online university courses — many free to audit',            url: 'https://www.coursera.org',         badge: 'Online' },
-  { title: 'edX',              desc: 'Courses from top universities worldwide, free to audit',    url: 'https://www.edx.org',             badge: 'Online' },
-]
-
-const BLANK_GOAL = { title: '', description: '', due_date: '' }
+import { useI18n } from '../context/I18nContext'
 
 export default function AcademicProgress() {
-  const { user } = useAuth()
-  const [goals,    setGoals]    = useState([])
-  const [form,     setForm]     = useState(BLANK_GOAL)
-  const [editId,   setEditId]   = useState(null)
-  const [showForm, setShowForm] = useState(false)
-  const [saving,   setSaving]   = useState(false)
+  const { user, profile } = useAuth()
+  const { tr } = useI18n()
+  const [activeTab, setActiveTab] = useState('goals')
+  const [goals, setGoals] = useState([])
+  const [tasks, setTasks] = useState([])
+  const [goalStats, setGoalStats] = useState(null)
+  const [taskStats, setTaskStats] = useState(null)
 
-  useEffect(() => { fetchGoals() }, [user])
+  const [newGoal, setNewGoal] = useState({
+    title: '',
+    description: '',
+    target_date: '',
+    current_level: '',
+    target_level: '',
+    category: 'academic'
+  })
 
-  async function fetchGoals() {
-    if (!user) return
-    const { data } = await supabase.from('academic_goals').select('*')
-      .eq('user_id', user.id).order('due_date', { ascending: true, nullsFirst: false })
-    setGoals(data || [])
-  }
-
-  async function saveGoal() {
-    if (!form.title) { toast.error('Goal title is required'); return }
-    setSaving(true)
-    const payload = { ...form, user_id: user.id }
-    if (editId) {
-      const { error } = await supabase.from('academic_goals').update(payload).eq('id', editId)
-      if (!error) toast.success('Goal updated'); else toast.error(error.message)
-    } else {
-      const { error } = await supabase.from('academic_goals').insert(payload)
-      if (!error) toast.success('Goal added!'); else toast.error(error.message)
+  useEffect(() => {
+    if (user) {
+      loadGoals()
+      loadTasks()
+      loadStats()
     }
-    setSaving(false); setForm(BLANK_GOAL); setEditId(null); setShowForm(false); fetchGoals()
+  }, [user])
+
+  async function loadGoals() {
+    try {
+      const data = await getAcademicGoals()
+      setGoals(data)
+    } catch (error) {
+      toast.error('Failed to load goals: ' + error.message)
+    }
   }
 
-  async function toggleComplete(goal) {
-    await supabase.from('academic_goals').update({ completed: !goal.completed }).eq('id', goal.id)
-    fetchGoals()
-    if (!goal.completed) toast.success('Goal completed!')
+  async function loadTasks() {
+    try {
+      const data = await getPathwayTasks()
+      setTasks(data)
+    } catch (error) {
+      toast.error('Failed to load tasks: ' + error.message)
+    }
   }
 
-  async function deleteGoal(id) {
-    if (!confirm('Delete this goal?')) return
-    await supabase.from('academic_goals').delete().eq('id', id)
-    toast.success('Deleted'); fetchGoals()
+  async function loadStats() {
+    try {
+      const goalStats = await getGoalStats()
+      setGoalStats(goalStats)
+
+      const taskStats = await getTaskStats()
+      setTaskStats(taskStats)
+    } catch (error) {
+      console.error('Failed to load stats:', error)
+    }
   }
 
-  function startEdit(goal) {
-    setForm({ title: goal.title, description: goal.description || '', due_date: goal.due_date || '' })
-    setEditId(goal.id); setShowForm(true)
+  async function handleCreateGoal() {
+    if (!newGoal.title) {
+      toast.error('Please enter a goal title')
+      return
+    }
+
+    try {
+      const goal = await createAcademicGoal(newGoal)
+      setGoals(prev => [goal, ...prev])
+      setNewGoal({
+        title: '',
+        description: '',
+        target_date: '',
+        current_level: '',
+        target_level: '',
+        category: 'academic'
+      })
+      toast.success('Goal created')
+      loadStats()
+    } catch (error) {
+      toast.error('Failed to create goal: ' + error.message)
+    }
   }
 
-  const active    = goals.filter(g => !g.completed)
-  const completed = goals.filter(g => g.completed)
-  const set = k => e => setForm(v => ({ ...v, [k]: e.target.value }))
+  async function handleDeleteGoal(id) {
+    if (!window.confirm('Delete this goal?')) return
+    try {
+      await deleteAcademicGoal(id)
+      setGoals(prev => prev.filter(g => g.id !== id))
+      toast.success('Goal deleted')
+      loadStats()
+    } catch (error) {
+      toast.error('Failed to delete goal: ' + error.message)
+    }
+  }
+
+  async function handleToggleGoal(id, completed) {
+    try {
+      await toggleGoalCompletion(id, !completed)
+      setGoals(prev => prev.map(g => g.id === id ? { ...g, completed: !completed } : g))
+      loadStats()
+    } catch (error) {
+      toast.error('Failed to update goal: ' + error.message)
+    }
+  }
+
+  async function handleCreateTask() {
+    // Create a sample task for now
+    const task = {
+      title: 'Research accommodation options',
+      description: 'Look into student housing near your chosen institution',
+      due_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      priority: 'medium',
+      status: 'pending'
+    }
+
+    try {
+      const created = await createPathwayTask(task)
+      setTasks(prev => [created, ...prev])
+      toast.success('Task created')
+      loadStats()
+    } catch (error) {
+      toast.error('Failed to create task: ' + error.message)
+    }
+  }
+
+  async function handleDeleteTask(id) {
+    if (!window.confirm('Delete this task?')) return
+    try {
+      await deletePathwayTask(id)
+      setTasks(prev => prev.filter(t => t.id !== id))
+      toast.success('Task deleted')
+      loadStats()
+    } catch (error) {
+      toast.error('Failed to delete task: ' + error.message)
+    }
+  }
+
+  async function handleToggleTaskStatus(id, status) {
+    try {
+      await toggleTaskStatus(id, status)
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, status } : t))
+      loadStats()
+    } catch (error) {
+      toast.error('Failed to update task: ' + error.message)
+    }
+  }
+
+  const priorityColors = {
+    low: 'bg-blue-100 text-blue-800',
+    medium: 'bg-amber-100 text-amber-800',
+    high: 'bg-rose-100 text-rose-800'
+  }
+
+  const statusColors = {
+    pending: 'bg-stone-100 text-stone-800',
+    in_progress: 'bg-blue-100 text-blue-800',
+    completed: 'bg-emerald-100 text-emerald-800'
+  }
 
   return (
     <div className="space-y-8">
-      <div className="border-b border-stone-300 pb-8 flex items-end justify-between">
-        <div>
-          <p className="section-label mb-3">Progress</p>
-          <h1 className="page-title">Academic Progress</h1>
-          <p className="page-sub">Set goals, track milestones and access learning resources.</p>
-        </div>
-        <button onClick={() => { setForm(BLANK_GOAL); setEditId(null); setShowForm(true) }}
-          className="btn-primary flex items-center gap-2 py-2.5 px-5 text-xs">
-          <Plus size={14} /> Add Goal
+      {/* Page header */}
+      <div className="border-b border-stone-300 pb-8">
+        <p className="section-label mb-3">{tr('academic')}</p>
+        <h1 className="page-title">{tr('academic_progress')}</h1>
+        <p className="page-sub">{tr('academic_progress_subtitle')}</p>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-4 border-b border-stone-300">
+        <button
+          onClick={() => setActiveTab('goals')}
+          className={`pb-3 px-4 text-sm font-medium transition-colors ${
+            activeTab === 'goals'
+              ? 'border-b-2 border-ink text-ink'
+              : 'border-b-2 border-transparent text-stone-500 hover:text-stone-700'
+          }`}
+        >
+          Academic Goals
+        </button>
+        <button
+          onClick={() => setActiveTab('tasks')}
+          className={`pb-3 px-4 text-sm font-medium transition-colors ${
+            activeTab === 'tasks'
+              ? 'border-b-2 border-ink text-ink'
+              : 'border-b-2 border-transparent text-stone-500 hover:text-stone-700'
+          }`}
+        >
+          Pathway Tasks
         </button>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-px bg-stone-300">
-        <div className="bg-stone-100 p-6 text-center">
-          <div className="font-serif text-4xl text-stone-800 leading-none mb-2">{goals.length}</div>
-          <div className="section-label">Total goals</div>
-        </div>
-        <div className="bg-stone-100 p-6 text-center">
-          <div className="font-serif text-4xl text-stone-800 leading-none mb-2">{active.length}</div>
-          <div className="section-label">In progress</div>
-        </div>
-        <div className="bg-stone-100 p-6 text-center">
-          <div className="font-serif text-4xl text-stone-800 leading-none mb-2">{completed.length}</div>
-          <div className="section-label">Completed</div>
-        </div>
-      </div>
+      <div className="grid lg:grid-cols-3 gap-8">
+        {/* Stats */}
+        <div className="lg:col-span-1 space-y-6">
+          {activeTab === 'goals' && goalStats && (
+            <div className="bg-white rounded-xl border border-stone-200 p-6">
+              <h2 className="font-serif text-xl font-semibold text-stone-900 mb-4">Goal Overview</h2>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-stone-600">Total Goals</span>
+                  <span className="font-semibold text-stone-900">{goalStats.total}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-stone-600">Completed</span>
+                  <span className="font-semibold text-emerald-600">{goalStats.completed}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-stone-600">Pending</span>
+                  <span className="font-semibold text-stone-900">{goalStats.pending}</span>
+                </div>
+                <div className="pt-4 border-t border-stone-100">
+                  <h3 className="text-xs font-medium text-stone-500 uppercase tracking-wider mb-2">By Category</h3>
+                  <div className="space-y-2">
+                    {Object.entries(goalStats.byCategory).map(([cat, count]) => (
+                      <div key={cat} className="flex items-center justify-between text-sm">
+                        <span className="text-stone-600 capitalize">{cat}</span>
+                        <span className="font-semibold text-stone-900">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
-      {/* Form modal */}
-      {showForm && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="w-full max-w-md border border-stone-300 p-7 space-y-4" style={{ background: 'var(--pageBG)' }}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold text-sm uppercase tracking-widest">{editId ? 'Edit Goal' : 'New Goal'}</h2>
-              <button onClick={() => setShowForm(false)} className="text-stone-400 hover:text-ink transition-colors"><X size={16} /></button>
+          {activeTab === 'tasks' && taskStats && (
+            <div className="bg-white rounded-xl border border-stone-200 p-6">
+              <h2 className="font-serif text-xl font-semibold text-stone-900 mb-4">Task Overview</h2>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-stone-600">Total Tasks</span>
+                  <span className="font-semibold text-stone-900">{taskStats.total}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-stone-600">Completed</span>
+                  <span className="font-semibold text-emerald-600">{taskStats.completed}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-stone-600">Pending</span>
+                  <span className="font-semibold text-stone-900">{taskStats.pending}</span>
+                </div>
+                <div className="pt-4 border-t border-stone-100">
+                  <h3 className="text-xs font-medium text-stone-500 uppercase tracking-wider mb-2">By Priority</h3>
+                  <div className="space-y-2">
+                    {Object.entries(taskStats.byPriority).map(([prior, count]) => (
+                      <div key={prior} className="flex items-center justify-between text-sm">
+                        <span className="text-stone-600 capitalize">{prior}</span>
+                        <span className="font-semibold text-stone-900">{count}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="label">Goal title *</label>
-              <input className="input" placeholder="e.g. Complete maths revision chapters 1–5" value={form.title} onChange={set('title')} />
-            </div>
-            <div>
-              <label className="label">Description (optional)</label>
-              <textarea className="input resize-none" rows={2} value={form.description} onChange={set('description')} />
-            </div>
-            <div>
-              <label className="label">Due date (optional)</label>
-              <input type="date" className="input" value={form.due_date} onChange={set('due_date')} />
-            </div>
-            <div className="flex gap-3 pt-1">
-              <button onClick={saveGoal} disabled={saving} className="btn-primary flex items-center gap-2 py-2.5 px-5">
-                <Check size={14} /> {editId ? 'Update' : 'Add Goal'}
+          )}
+
+          <div className="bg-blue-50 rounded-xl border border-blue-100 p-6">
+            <h3 className="font-serif text-lg font-semibold text-blue-900 mb-2">Quick Actions</h3>
+            {activeTab === 'goals' ? (
+              <button
+                onClick={handleCreateGoal}
+                className="btn-primary w-full flex items-center justify-center gap-2"
+              >
+                <Plus size={18} />
+                Create Goal
               </button>
-              <button onClick={() => setShowForm(false)} className="btn-secondary py-2.5 px-5">Cancel</button>
-            </div>
+            ) : (
+              <button
+                onClick={handleCreateTask}
+                className="btn-primary w-full flex items-center justify-center gap-2"
+              >
+                <Plus size={18} />
+                Add Task
+              </button>
+            )}
           </div>
         </div>
-      )}
 
-      {/* Active goals */}
-      <div>
-        <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">Active Goals ({active.length})</h2>
-        {active.length === 0 ? (
-          <div className="card text-center py-10">
-            <p className="text-xs text-stone-500">No active goals. Add one to get started.</p>
-          </div>
-        ) : (
-          <div className="border border-stone-300 divide-y divide-stone-300">
-            {active.map(goal => (
-              <div key={goal.id} className="flex items-start gap-4 px-5 py-4 bg-stone-100 hover:bg-stone-200 transition-colors">
-                <button onClick={() => toggleComplete(goal)}
-                  className="w-5 h-5 border-2 border-stone-400 hover:border-ink flex items-center justify-center flex-shrink-0 mt-0.5 transition-colors" />
-                <div className="flex-1">
-                  <div className="text-sm font-medium">{goal.title}</div>
-                  {goal.description && <p className="text-xs text-stone-500 mt-0.5">{goal.description}</p>}
-                  {goal.due_date && (
-                    <div className="text-2xs uppercase tracking-wider text-stone-400 mt-1">
-                      Due {new Date(goal.due_date).toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' })}
+        {/* Content */}
+        <div className="lg:col-span-2 space-y-6">
+          {activeTab === 'goals' ? (
+            <>
+              {/* Create goal form */}
+              <div className="bg-white rounded-xl border border-stone-200 p-6">
+                <h2 className="font-serif text-xl font-semibold text-stone-900 mb-4">Create New Goal</h2>
+                <div className="space-y-4">
+                  <div>
+                    <label className="label">Goal Title</label>
+                    <input
+                      type="text"
+                      value={newGoal.title}
+                      onChange={e => setNewGoal(prev => ({ ...prev, title: e.target.value }))}
+                      placeholder="e.g. Improve Mathematics from 55% to 70%"
+                      className="input"
+                    />
+                  </div>
+                  <div>
+                    <label className="label">Description (optional)</label>
+                    <textarea
+                      value={newGoal.description}
+                      onChange={e => setNewGoal(prev => ({ ...prev, description: e.target.value }))}
+                      placeholder="Details about how you'll achieve this goal..."
+                      className="input"
+                      rows={3}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="label">Current Level</label>
+                      <input
+                        type="text"
+                        value={newGoal.current_level}
+                        onChange={e => setNewGoal(prev => ({ ...prev, current_level: e.target.value }))}
+                        placeholder="e.g. 55%"
+                        className="input"
+                      />
                     </div>
-                  )}
+                    <div>
+                      <label className="label">Target Level</label>
+                      <input
+                        type="text"
+                        value={newGoal.target_level}
+                        onChange={e => setNewGoal(prev => ({ ...prev, target_level: e.target.value }))}
+                        placeholder="e.g. 70%"
+                        className="input"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="label">Target Date</label>
+                    <input
+                      type="date"
+                      value={newGoal.target_date}
+                      onChange={e => setNewGoal(prev => ({ ...prev, target_date: e.target.value }))}
+                      className="input"
+                    />
+                  </div>
+                  <button
+                    onClick={handleCreateGoal}
+                    className="btn-primary w-full flex items-center justify-center gap-2"
+                  >
+                    <Plus size={18} />
+                    Create Goal
+                  </button>
                 </div>
-                <div className="flex gap-1 flex-shrink-0">
-                  <button onClick={() => startEdit(goal)} className="p-1.5 text-stone-400 hover:text-ink transition-colors"><Edit3 size={13} /></button>
-                  <button onClick={() => deleteGoal(goal.id)} className="p-1.5 text-stone-400 hover:text-ink transition-colors"><Trash2 size={13} /></button>
-                </div>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
 
-      {/* Completed */}
-      {completed.length > 0 && (
-        <div>
-          <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">Completed ({completed.length})</h2>
-          <div className="border border-stone-300 divide-y divide-stone-300 opacity-60">
-            {completed.map(goal => (
-              <div key={goal.id} className="flex items-center gap-4 px-5 py-3.5 bg-stone-100">
-                <button onClick={() => toggleComplete(goal)}
-                  className="w-5 h-5 bg-ink flex items-center justify-center flex-shrink-0">
-                  <Check size={11} className="text-stone-100" />
-                </button>
-                <div className="flex-1 text-sm text-stone-500 line-through">{goal.title}</div>
-                <button onClick={() => deleteGoal(goal.id)} className="p-1.5 text-stone-400 hover:text-ink transition-colors"><Trash2 size={13} /></button>
+              {/* Goals list */}
+              <div className="space-y-4">
+                {goals.length === 0 ? (
+                  <div className="bg-white rounded-xl border border-stone-200 p-12 text-center">
+                    <Target size={64} className="mx-auto mb-4 text-stone-300" />
+                    <h3 className="text-lg font-semibold text-stone-700">No goals yet</h3>
+                    <p className="text-stone-500 mt-2">Create your first academic goal above</p>
+                  </div>
+                ) : (
+                  goals.map(goal => (
+                    <div key={goal.id} className={`bg-white rounded-xl border p-6 transition-colors ${
+                      goal.completed ? 'bg-emerald-50 border-emerald-100' : ''
+                    }`}>
+                      <div className="flex items-start gap-4">
+                        <button
+                          onClick={() => handleToggleGoal(goal.id, goal.completed)}
+                          className={`flex-shrink-0 w-6 h-6 rounded-full border flex items-center justify-center transition-colors ${
+                            goal.completed
+                              ? 'bg-emerald-500 border-emerald-500 text-white'
+                              : 'border-stone-300 hover:border-emerald-500'
+                          }`}
+                        >
+                          {goal.completed && <CheckCircle size={14} />}
+                        </button>
+                        <div className="flex-1">
+                          <div className="flex items-start justify-between">
+                            <h3 className={`font-medium text-lg ${goal.completed ? 'text-emerald-900 line-through' : 'text-stone-900'}`}>
+                              {goal.title}
+                            </h3>
+                            <button
+                              onClick={() => handleDeleteGoal(goal.id)}
+                              className="text-stone-400 hover:text-rose-600"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                          {goal.description && (
+                            <p className="text-stone-600 mt-1">{goal.description}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-4 mt-3 text-sm text-stone-500">
+                            {goal.current_level && (
+                              <span className="flex items-center gap-1">
+                                <RefreshCw size={12} />
+                                {goal.current_level} → {goal.target_level}
+                              </span>
+                            )}
+                            {goal.target_date && (
+                              <span className={`flex items-center gap-1 ${
+                                new Date(goal.target_date) < new Date() && !goal.completed ? 'text-rose-600' : ''
+                              }`}>
+                                <Clock size={12} />
+                                {new Date(goal.target_date).toLocaleDateString()}
+                              </span>
+                            )}
+                            {goal.category && (
+                              <span className="bg-stone-100 px-2 py-0.5 rounded text-xs">
+                                {goal.category}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
-            ))}
-          </div>
-        </div>
-      )}
+            </>
+          ) : (
+            <>
+              {/* Tasks list */}
+              <div className="space-y-4">
+                {tasks.length === 0 ? (
+                  <div className="bg-white rounded-xl border border-stone-200 p-12 text-center">
+                    <AlertCircle size={64} className="mx-auto mb-4 text-stone-300" />
+                    <h3 className="text-lg font-semibold text-stone-700">No tasks yet</h3>
+                    <p className="text-stone-500 mt-2">Create your first pathway task above</p>
+                  </div>
+                ) : (
+                  tasks.map(task => (
+                    <div key={task.id} className="bg-white rounded-xl border border-stone-200 p-6 hover:shadow-md transition-shadow">
+                      <div className="flex items-start gap-4">
+                        <div className="flex-1">
+                          <div className="flex items-center gap-3 mb-2">
+                            <button
+                              onClick={() => handleToggleTaskStatus(task.id, task.status === 'completed' ? 'pending' : 'completed')}
+                              className={`flex-shrink-0 w-5 h-5 rounded border flex items-center justify-center ${
+                                task.status === 'completed'
+                                  ? 'bg-emerald-500 border-emerald-500 text-white'
+                                  : 'border-stone-300'
+                              }`}
+                            >
+                              {task.status === 'completed' && <CheckCircle size={14} />}
+                            </button>
+                            <h3 className={`font-medium ${task.status === 'completed' ? 'text-stone-400 line-through' : 'text-stone-900'}`}>
+                              {task.title}
+                            </h3>
+                          </div>
 
-      {/* Learning resources */}
-      <div>
-        <div className="flex items-center gap-3 mb-6">
-          <BookOpen size={15} className="opacity-60" />
-          <h2 className="font-semibold text-sm uppercase tracking-widest">Free Learning Resources</h2>
-        </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-px bg-stone-300">
-          {LEARNING_RESOURCES.map(({ title, desc, url, badge }) => (
-            <a key={title} href={url} target="_blank" rel="noopener noreferrer"
-              className="bg-stone-100 p-5 hover:bg-stone-200 transition-colors group">
-              <div className="flex items-start justify-between mb-2 gap-2">
-                <div className="font-semibold text-sm">{title}</div>
-                <span className="badge badge-muted flex-shrink-0">{badge}</span>
+                          <div className="flex flex-wrap items-center gap-3 mt-3">
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${priorityColors[task.priority || 'medium']}`}>
+                              {task.priority}
+                            </span>
+                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[task.status || 'pending']}`}>
+                              {task.status}
+                            </span>
+                            {task.due_date && (
+                              <span className={`flex items-center gap-1 text-sm ${
+                                new Date(task.due_date) < new Date() && task.status !== 'completed' ? 'text-rose-600' : 'text-stone-500'
+                              }`}>
+                                <Clock size={14} />
+                                {new Date(task.due_date).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
+
+                          {task.description && (
+                            <p className="text-stone-600 mt-3">{task.description}</p>
+                          )}
+
+                          <div className="flex items-center gap-3 mt-4 pt-4 border-t border-stone-100">
+                            <button
+                              onClick={() => handleToggleTaskStatus(task.id, task.status === 'pending' ? 'in_progress' : task.status === 'in_progress' ? 'pending' : 'pending')}
+                              className="text-xs text-stone-500 hover:text-stone-700"
+                            >
+                              Update Status
+                            </button>
+                            <button
+                              onClick={() => handleDeleteTask(task.id)}
+                              className="text-xs text-stone-400 hover:text-rose-600"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
-              <p className="text-xs text-stone-500 leading-relaxed">{desc}</p>
-              <div className="flex items-center gap-1 text-2xs uppercase tracking-widest mt-3 opacity-0 group-hover:opacity-100 transition-opacity">
-                Visit <ExternalLink size={10} />
-              </div>
-            </a>
-          ))}
+            </>
+          )}
         </div>
       </div>
     </div>
   )
 }
+

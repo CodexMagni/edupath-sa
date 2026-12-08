@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext'
 import { supabase } from '../lib/supabase'
 import toast from 'react-hot-toast'
 import Spinner from '../components/Spinner'
+import RoleBadge from '../components/RoleBadge'
+import { useI18n } from '../context/I18nContext'
 
 const PROVINCES = [
   'Eastern Cape','Free State','Gauteng','KwaZulu-Natal',
@@ -12,6 +14,7 @@ const PROVINCES = [
 
 export default function Profile() {
   const { profile, updateProfile, user } = useAuth()
+  const { lang, setLang, LANGUAGES, tr } = useI18n()
   const [form, setForm] = useState({
     full_name: '', grade: '', province: '', career_goals: '', study_budget: '', preferred_lang: 'en'
   })
@@ -20,16 +23,20 @@ export default function Profile() {
 
   useEffect(() => {
     if (profile) {
+      const savedLanguage = LANGUAGES.some(language => language.code === profile.preferred_lang)
+        ? profile.preferred_lang
+        : 'en'
+      setLang(savedLanguage)
       setForm({
         full_name:      profile.full_name      || '',
         grade:          profile.grade          || '',
         province:       profile.province       || '',
         career_goals:   profile.career_goals   || '',
         study_budget:   profile.study_budget   || '',
-        preferred_lang: profile.preferred_lang || 'en',
+        preferred_lang: savedLanguage,
       })
     }
-  }, [profile])
+  }, [profile, LANGUAGES, setLang])
 
   useEffect(() => {
     if (!user) return
@@ -58,9 +65,9 @@ export default function Profile() {
   return (
     <div className="space-y-8 max-w-2xl">
       <div className="border-b border-stone-300 pb-8">
-        <p className="section-label mb-3">Account</p>
-        <h1 className="page-title">My Profile</h1>
-        <p className="page-sub">Keep your profile up to date for better AI recommendations.</p>
+        <p className="section-label mb-3">{tr('account')}</p>
+        <h1 className="page-title">{tr('profile')}</h1>
+        <p className="page-sub">{tr('profile_subtitle')}</p>
       </div>
 
       {/* Avatar */}
@@ -72,21 +79,21 @@ export default function Profile() {
           <div className="font-semibold text-base">{profile?.full_name || 'Student'}</div>
           <div className="text-xs text-stone-500 mt-0.5">{user?.email}</div>
           <div className="mt-2">
-            <span className="badge badge-muted capitalize">{profile?.role || 'student'}</span>
+            <RoleBadge role={profile?.role} />
           </div>
         </div>
       </div>
 
       <form onSubmit={handleSave} className="space-y-6">
-        <h2 className="font-semibold text-sm uppercase tracking-widest">Personal Details</h2>
+        <h2 className="font-semibold text-sm uppercase tracking-widest">{tr('personal_details')}</h2>
 
         <div className="grid sm:grid-cols-2 gap-4">
           <div className="sm:col-span-2">
-            <label className="label">Full name</label>
+            <label className="label">{tr('full_name')}</label>
             <input className="input" value={form.full_name} onChange={set('full_name')} placeholder="Your full name" />
           </div>
           <div>
-            <label className="label">Grade / Level</label>
+            <label className="label">{tr('grade_level')}</label>
             <select className="input" value={form.grade} onChange={set('grade')}>
               <option value="">Select…</option>
               <option>Grade 11</option>
@@ -97,42 +104,43 @@ export default function Profile() {
             </select>
           </div>
           <div>
-            <label className="label">Province</label>
+            <label className="label">{tr('province')}</label>
             <select className="input" value={form.province} onChange={set('province')}>
               <option value="">Select…</option>
               {PROVINCES.map(p => <option key={p}>{p}</option>)}
             </select>
           </div>
           <div>
-            <label className="label">Annual study budget (R)</label>
+            <label className="label">{tr('annual_budget')}</label>
             <input type="number" className="input" value={form.study_budget} onChange={set('study_budget')} placeholder="e.g. 80000" />
           </div>
           <div>
-            <label className="label">Preferred language</label>
-            <select className="input" value={form.preferred_lang} onChange={set('preferred_lang')}>
-              <option value="en">English</option>
-              <option value="af">Afrikaans</option>
-              <option value="zu">Zulu</option>
-              <option value="xh">Xhosa</option>
-              <option value="st">Sotho</option>
+            <label className="label">{tr('language')}</label>
+            <select className="input" value={lang} onChange={event => {
+              setLang(event.target.value)
+              setForm(current => ({ ...current, preferred_lang: event.target.value }))
+            }}>
+              {LANGUAGES.map(language => (
+                <option key={language.code} value={language.code}>{language.label}</option>
+              ))}
             </select>
           </div>
           <div className="sm:col-span-2">
-            <label className="label">Career goals</label>
+            <label className="label">{tr('career_goals')}</label>
             <textarea className="input resize-none" rows={3} value={form.career_goals} onChange={set('career_goals')}
               placeholder="Describe your career aspirations…" />
           </div>
         </div>
 
         <button type="submit" disabled={saving} className="btn-primary flex items-center gap-2 py-2.5 px-6">
-          {saving ? <><Spinner size="sm" /> Saving…</> : <><Save size={14} /> Save Profile</>}
+          {saving ? <><Spinner size="sm" /> {tr('saving')}</> : <><Save size={14} /> {tr('save_profile')}</>}
         </button>
       </form>
 
       {/* Subjects summary */}
       {subjects.length > 0 && (
         <div>
-          <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">Saved Subjects</h2>
+          <h2 className="font-semibold text-sm uppercase tracking-widest mb-4">{tr('saved_subjects')}</h2>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-px bg-stone-300">
             {subjects.map(s => (
               <div key={s.id} className="flex items-center justify-between px-4 py-3 bg-stone-100">

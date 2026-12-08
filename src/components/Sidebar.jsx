@@ -1,25 +1,48 @@
+import { Wordmark } from './gallery'
 import { NavLink } from 'react-router-dom'
 import { useEffect } from 'react'
 import {
   LayoutDashboard, Sparkles, FileText, Wallet2, Calculator,
-  HeartHandshake, BookOpen, User, Hash, MessageSquare, Users
+  HeartHandshake, BookOpen, User, Hash, MessageSquare, Users, ShieldCheck,
+  Newspaper, BookOpenText, Briefcase, LogOut
 } from 'lucide-react'
 import clsx from 'clsx'
+import { useI18n } from '../context/I18nContext'
+import { useAdmin } from '../context/AdminContext'
+import { useAuth } from '../context/AuthContext'
+import { normalizeRole } from '../lib/rbac'
 
-const NAV = [
-  { to: '/dashboard',    label: 'Dashboard',          icon: LayoutDashboard },
-  { to: '/pathway',      label: 'AI Pathway Advisor',  icon: Sparkles },
-  { to: '/aps',          label: 'APS Calculator',      icon: Hash },
-  { to: '/applications', label: 'Applications',        icon: FileText },
-  { to: '/funding',      label: 'Funding & NSFAS',     icon: Wallet2 },
-  { to: '/costs',        label: 'Cost Calculator',     icon: Calculator },
-  { to: '/wellness',     label: 'Wellness & Support',  icon: HeartHandshake },
-  { to: '/academic',     label: 'Academic Progress',   icon: BookOpen },
-  { to: '/community',    label: 'Student Experiences', icon: MessageSquare },
-  { to: '/events',       label: 'Networking & Events', icon: Users },
+const STUDENT_NAV = [
+  { to: '/dashboard',    label: 'dashboard',    icon: LayoutDashboard },
+  { to: '/pathway',      label: 'pathway',      icon: Sparkles },
+  { to: '/aps',          label: 'aps',          icon: Hash },
+  { to: '/applications', label: 'applications', icon: FileText },
+  { to: '/funding',      label: 'funding',      icon: Wallet2 },
+  { to: '/costs',        label: 'costs',        icon: Calculator },
+  { to: '/wellness',     label: 'wellness',     icon: HeartHandshake },
+  { to: '/academic',     label: 'academic',     icon: BookOpen },
+  { to: '/community',    label: 'community',    icon: MessageSquare },
+  { to: '/events',       label: 'events',       icon: Users },
+]
+
+const CONTENT_NAV = [
+  { to: '/content', label: 'Overview', icon: LayoutDashboard },
+  { to: '/content/items?category=article', label: 'Educational Articles', icon: BookOpenText },
+  { to: '/content/items?category=study_resource', label: 'Study Resources', icon: BookOpen },
+  { to: '/content/items?category=career_guidance', label: 'Career Guidance', icon: Briefcase },
+  { to: '/content/items?category=funding_content', label: 'Funding Content', icon: Wallet2 },
+  { to: '/content/items?category=student_support', label: 'Student Support', icon: HeartHandshake },
+  { to: '/content/items?category=announcement', label: 'Announcements', icon: Newspaper },
+  { to: '/content/items?status=draft', label: 'Drafts', icon: FileText },
+  { to: '/content/items?status=pending_review', label: 'Content Approval', icon: ShieldCheck },
 ]
 
 export default function Sidebar({ isOpen, onClose }) {
+  const { tr } = useI18n()
+  const { is_staff } = useAdmin()
+  const { profile, signOut } = useAuth()
+  const role = normalizeRole(profile?.role)
+  const navigation = role === 'content_admin' ? CONTENT_NAV : STUDENT_NAV
   useEffect(() => {
     if (!isOpen) return undefined
 
@@ -35,11 +58,11 @@ export default function Sidebar({ isOpen, onClose }) {
     return (
       <>
         <div className="px-3 pb-1 pt-2">
-          <span className="section-label px-3">Menu</span>
+          <span className="section-label px-3">{tr('menu')}</span>
         </div>
-        {NAV.map(({ to, label, icon: Icon }) => (
+        {navigation.map(({ to, label, icon: Icon }) => (
           <NavLink
-            key={to}
+            key={`${to}-${label}`}
             to={to}
             onClick={onClose}
             className={({ isActive }) =>
@@ -47,25 +70,50 @@ export default function Sidebar({ isOpen, onClose }) {
             }
           >
             <Icon size={15} className="flex-shrink-0 opacity-70" />
-            <span className="truncate">{label}</span>
+            <span className="truncate">{role === 'content_admin' ? label : tr(label)}</span>
           </NavLink>
         ))}
+        {is_staff && role !== 'content_admin' && (
+          <div className="pt-2 px-1 mt-2 border-t border-stone-200">
+            <NavLink
+              to="/admin"
+              onClick={onClose}
+              className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors mx-1"
+            >
+              <ShieldCheck size={15} className="text-amber-700 flex-shrink-0" />
+              <span>Admin Portal</span>
+            </NavLink>
+          </div>
+        )}
       </>
     )
   }
 
   function renderProfileLink() {
     return (
-      <NavLink
-        to="/profile"
-        onClick={onClose}
-        className={({ isActive }) =>
-          clsx(isActive ? 'nav-link-active' : 'nav-link', 'mx-1')
-        }
-      >
-        <User size={15} className="flex-shrink-0 opacity-70" />
-        <span>My Profile</span>
-      </NavLink>
+      <div className="space-y-1">
+        <NavLink
+          to="/profile"
+          onClick={onClose}
+          className={({ isActive }) =>
+            clsx(isActive ? 'nav-link-active' : 'nav-link', 'mx-1')
+          }
+        >
+          <User size={15} className="flex-shrink-0 opacity-70" />
+          <span>{tr('profile')}</span>
+        </NavLink>
+
+        <button
+          onClick={() => {
+            if (onClose) onClose()
+            signOut()
+          }}
+          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-stone-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors mx-1"
+        >
+          <LogOut size={15} className="flex-shrink-0 text-stone-400 group-hover:text-red-600" />
+          <span>{tr('sign_out')}</span>
+        </button>
+      </div>
     )
   }
 
@@ -74,19 +122,13 @@ export default function Sidebar({ isOpen, onClose }) {
       <aside
         id={id}
         className={className}
-        style={{ background: 'var(--pageBG)' }}
+        style={{ background: '#0a0a0b' }}
       >
-        <div className="px-6 py-5 border-b border-stone-300">
+        <div className="px-6 py-5 border-b border-stone-200">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 bg-ink flex items-center justify-center flex-shrink-0">
-              <svg viewBox="0 0 14 14" className="w-3.5 h-3.5" fill="none">
-                <path d="M2 11 L7 3 L12 11" stroke="#f4f4f0" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
-                <path d="M4.5 8 L9.5 8" stroke="#f4f4f0" strokeWidth="1.8" strokeLinecap="round"/>
-              </svg>
-            </div>
             <div>
-              <div className="font-serif text-base tracking-tight text-ink leading-none">EduPath SA</div>
-              <div className="text-2xs text-stone-500 uppercase tracking-widest mt-0.5">AI Guidance</div>
+              <Wordmark />
+              <div className="text-2xs text-stone-500 uppercase tracking-widest mt-0.5">{tr('ai_guidance')}</div>
             </div>
           </div>
         </div>
@@ -95,7 +137,7 @@ export default function Sidebar({ isOpen, onClose }) {
           {renderNavigation()}
         </nav>
 
-        <div className="border-t border-stone-300 p-3">
+        <div className="border-t border-stone-200 p-3">
           {renderProfileLink()}
         </div>
       </aside>

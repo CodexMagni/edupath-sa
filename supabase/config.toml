@@ -1,2 +1,5 @@
-[functions.gemini]
+[functions.ai]
+verify_jwt = true
+
+[functions.claude]
 verify_jwt = true

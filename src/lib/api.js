@@ -1,10 +1,12 @@
 // src/lib/api.js
 import { supabase } from './supabase'
+import { ensureProfile } from './profile'
 
 async function getUserId() {
   const { data: { user }, error } = await supabase.auth.getUser()
   if (error) throw error
   if (!user) throw new Error('Not authenticated')
+  await ensureProfile(user)
   return user.id
 }
 

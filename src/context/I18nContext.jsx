@@ -11,6 +11,7 @@ export function I18nProvider({ children }) {
 
   useEffect(() => {
     try { localStorage.setItem('edupath_lang', lang) } catch {}
+    document.documentElement.lang = lang
   }, [lang])
 
   const tr = useTranslation(lang)
