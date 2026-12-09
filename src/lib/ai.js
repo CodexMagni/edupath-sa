@@ -1,4 +1,4 @@
-import { supabase } from './supabase'
+import { invokeFunction } from './edgeFunctions'
 
 // Name of the Supabase Edge Function that serves AI requests. Default is the Gemini
 // function `ai`. Setting VITE_AI_FUNCTION=claude rolls back to the previous function
@@ -6,28 +6,9 @@ import { supabase } from './supabase'
 const AI_FUNCTION = import.meta.env.VITE_AI_FUNCTION || 'ai'
 
 async function callAi(action, payload) {
-  const { data, error } = await supabase.functions.invoke(AI_FUNCTION, {
-    body: { action, ...payload },
-  })
-
-  if (error) {
-    let message = error.message || 'EduPath AI request failed.'
-    const response = error.context
-
-    if (response instanceof Response) {
-      try {
-        const body = await response.clone().json()
-        if (body?.error) message = body.error
-      } catch {
-        // Keep the SDK error when the function did not return a JSON error.
-      }
-    }
-
-    throw new Error(message)
-  }
-
-  if (data?.error) throw new Error(data.error)
-  return data
+  // invokeFunction checks and refreshes the sign-in session, retries once on a
+  // 401 and throws a FunctionCallError with a plain-language message.
+  return invokeFunction(AI_FUNCTION, { action, ...payload })
 }
 
 // Learner pathway: built from match_courses() and the catalogue on the server.
