@@ -8,56 +8,8 @@ import Spinner from '../components/Spinner'
 import BackButton from '../components/BackButton'
 import { useI18n } from '../context/I18nContext'
 import { getDashboardPathForRole } from '../lib/rbac'
-import { ShieldCheck, Zap, Users, Sparkles, GraduationCap } from 'lucide-react'
 import { Wordmark } from '../components/gallery'
 
-const QUICK_ACCOUNTS = [
-  {
-    role: 'System Administrator',
-    badge: 'sysadmin',
-    badgeClass: 'bg-red-900/10 text-red-700 border-red-300',
-    email: 'sysadmin@edupathsa.co.za',
-    password: 'edupathsa@123',
-    icon: ShieldCheck,
-    desc: 'Full platform & infrastructure control',
-  },
-  {
-    role: 'Administrator',
-    badge: 'admin',
-    badgeClass: 'bg-amber-900/10 text-amber-800 border-amber-300',
-    email: 'admin@edupathsa.co.za',
-    password: 'edupathsa@123',
-    icon: ShieldCheck,
-    desc: 'Institutions, courses, admissions & data',
-  },
-  {
-    role: 'Content Administrator',
-    badge: 'content',
-    badgeClass: 'bg-purple-900/10 text-purple-700 border-purple-300',
-    email: 'content@edupathsa.co.za',
-    password: 'edupathsa@123',
-    icon: Zap,
-    desc: 'Course catalogue & funding opportunities',
-  },
-  {
-    role: 'Staff Member',
-    badge: 'staff',
-    badgeClass: 'bg-blue-900/10 text-blue-700 border-blue-300',
-    email: 'staff@edupathsa.co.za',
-    password: 'edupathsa@123',
-    icon: Users,
-    desc: 'Verification queues & institutional records',
-  },
-  {
-    role: 'Learner / Student',
-    badge: 'learner',
-    badgeClass: 'bg-emerald-900/10 text-emerald-800 border-emerald-300',
-    email: 'learner@edupathsa.co.za',
-    password: 'edupathsa@123',
-    icon: GraduationCap,
-    desc: 'APS, AI pathway matching & tracking',
-  },
-]
 
 export default function Login() {
   const { signIn } = useAuth()
@@ -101,37 +53,6 @@ export default function Login() {
     }
   }
 
-  async function handleQuickLogin(account) {
-    setLoading(true)
-    setForm({ email: account.email, password: account.password })
-
-    try {
-      const { data, error } = await signIn({
-        email: account.email,
-        password: account.password,
-      })
-
-      if (error) {
-        toast.error(error.message)
-        return
-      }
-
-      toast.success(`Signed in as ${account.role}!`)
-      const userId = data?.user?.id
-      if (!userId) throw new Error('Signed in, but the account profile could not be identified.')
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', userId)
-        .maybeSingle()
-      if (profileError) throw new Error(`Signed in, but the account role could not be loaded: ${profileError.message}`)
-      navigate(getDashboardPathForRole(profile?.role))
-    } catch (error) {
-      toast.error(error.message || 'Unable to quick login.')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   return (
     <div
@@ -249,54 +170,6 @@ export default function Login() {
             </Link>
           </p>
 
-          {/* Quick Login Section */}
-          <div className="mt-8 pt-6 border-t border-stone-200">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-2xs font-mono uppercase tracking-widest text-stone-500 font-semibold">
-                Quick Demo Logins
-              </span>
-              <span className="text-2xs text-stone-400">Click to sign in</span>
-            </div>
-
-            <div className="space-y-2">
-              {QUICK_ACCOUNTS.map((acc) => {
-                const IconComponent = acc.icon
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleQuickLogin(acc)}
-                    className="w-full text-left p-2.5 bg-white hover:bg-stone-50 border border-stone-200 hover:border-stone-400 transition-all rounded flex items-center justify-between group shadow-sm disabled:opacity-50"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded bg-stone-100 flex items-center justify-center shrink-0 text-stone-600 group-hover:text-ink">
-                        <IconComponent size={14} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-medium text-stone-900 truncate">
-                            {acc.role}
-                          </span>
-                          <span
-                            className={`text-[10px] px-1.5 py-0.5 rounded border uppercase tracking-wider font-mono font-medium ${acc.badgeClass}`}
-                          >
-                            {acc.badge}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-stone-500 font-mono truncate">
-                          {acc.email}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-[11px] text-stone-400 group-hover:text-ink shrink-0 font-mono ml-2">
-                      edupathsa@123 →
-                    </div>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
 
           <p className="mt-6 text-center">
             <Link
