@@ -281,6 +281,7 @@ function PhotoTile({ item, index, eager }) {
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
           draggable="false"
+          style={{ objectPosition: item.position || '50% 20%' }}
           className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06]"
         />
       </figure>
