@@ -57,13 +57,24 @@ function LearnerCard({ learner, active }) {
         ? 'border-snow/15 bg-[linear-gradient(180deg,rgba(168,213,162,.16),rgba(15,15,16,.9)_70%)] shadow-[0_30px_80px_-30px_rgba(168,213,162,.55)]'
         : 'border-snow/10 bg-[#0f0f10]/90'}`}
     >
-      <div
-        className="mx-auto flex h-16 w-16 items-center justify-center rounded-full font-serif text-2xl italic text-snow ring-2 ring-snow/10"
-        style={{ background: `radial-gradient(circle at 30% 25%, ${to}, ${from})` }}
-        aria-hidden="true"
-      >
-        {learner.initials}
-      </div>
+      {learner.photo ? (
+        <img
+          src={learner.photo}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable="false"
+          className="mx-auto h-16 w-16 rounded-full object-cover object-[50%_18%] ring-2 ring-snow/10"
+        />
+      ) : (
+        <div
+          className="mx-auto flex h-16 w-16 items-center justify-center rounded-full font-serif text-2xl italic text-snow ring-2 ring-snow/10"
+          style={{ background: `radial-gradient(circle at 30% 25%, ${to}, ${from})` }}
+          aria-hidden="true"
+        >
+          {learner.initials}
+        </div>
+      )}
       <h3 className="mt-3 text-base font-medium text-ink">{learner.name}</h3>
       <p className="text-xs text-stone-500">{learner.handle}</p>
       <p className="mx-auto mt-3 line-clamp-3 min-h-[3.75rem] max-w-[15rem] text-[13px] leading-5 text-stone-600">{learner.bio}</p>
